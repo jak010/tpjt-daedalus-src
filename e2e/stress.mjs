@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { _electron } from 'playwright-core'
 import { keygen, startSshd } from './sshd.mjs'
 
-const root = mkdtempSync(join(tmpdir(), 'thirdeye-stress-'))
+const root = mkdtempSync(join(tmpdir(), 'daedalus-stress-'))
 const key = join(root, 'key')
 keygen(key)
 const server = await startSshd(root, 'a', [readFileSync(`${key}.pub`, 'utf8').trim()])
@@ -25,9 +25,9 @@ for (let i = 0; i < 450; i++) {
   nodes.push({ id: `n${i}`, type: 'host', parentId: `g${i % 50}`, position: { x: 24 + (Math.floor(i / 50) % 2) * 224, y: 40 + Math.floor(i / 100) * 80 }, width: 200, height: 60, data: { hostId: 'h', label: 'h' } })
   if (i) edges.push({ id: `e${i}`, source: `n${i - 1}`, target: `n${i}`, sourceHandle: 'right', targetHandle: 'left', data: { label: '', line: 'solid', arrow: 'end', path: 'curve', color: 'slate' } })
 }
-writeFileSync(join(data, 'thirdeye.json'), JSON.stringify({ version: 1, hosts, topologies: [{ id: 't', name: 't', nodes, edges, updatedAt: 0 }] }))
+writeFileSync(join(data, 'daedalus.json'), JSON.stringify({ version: 1, hosts, topologies: [{ id: 't', name: 't', nodes, edges, updatedAt: 0 }] }))
 
-const app = await _electron.launch({ args: ['.', '--use-mock-keychain'], env: { ...process.env, HOME: join(root, 'home'), THIRDEYE_USER_DATA: data }, timeout: 15_000 })
+const app = await _electron.launch({ args: ['.', '--use-mock-keychain'], env: { ...process.env, HOME: join(root, 'home'), DAEDALUS_USER_DATA: data }, timeout: 15_000 })
 app.process().stderr.on('data', (d) => /Unhandled|Uncaught|TypeError/.test(d) && console.log(`[main] ${d}`))
 const page = await app.firstWindow({ timeout: 15_000 })
 page.setDefaultTimeout(25_000)

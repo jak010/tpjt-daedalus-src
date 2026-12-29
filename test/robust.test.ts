@@ -12,7 +12,7 @@ import { Store } from '../src/main/store'
 import { Terminals } from '../src/main/terminals'
 import type { AppEvent } from '../src/shared/types'
 
-const root = mkdtempSync(join(tmpdir(), 'thirdeye-audit-'))
+const root = mkdtempSync(join(tmpdir(), 'daedalus-audit-'))
 const key = join(root, 'key')
 
 describe.skipIf(!hasSshd)('중단과 부하', () => {
@@ -195,7 +195,7 @@ describe.skipIf(!hasSshd)('중단과 부하', () => {
 test('이전 데이터에서 만든 그룹은 다시 열어도 id가 같다', () => {
   const dir = mkdtempSync(join(root, 'old-'))
   const host = { id: 'h', label: 'h', address: 'a', port: 22, username: 'u', auth: 'auto', group: '운영', tags: [], createdAt: 0 }
-  writeFileSync(join(dir, 'thirdeye.json'), JSON.stringify({ version: 1, hosts: [host] }))
+  writeFileSync(join(dir, 'daedalus.json'), JSON.stringify({ version: 1, hosts: [host] }))
   const open = () => new Store(dir, { available: () => true, encrypt: (t) => t, decrypt: (t) => t }).groups()
   expect(open()).toEqual(open())
 })

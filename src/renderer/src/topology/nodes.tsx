@@ -7,7 +7,7 @@ import { colorHex } from '../colors'
 import { StatusDot } from '../ui'
 
 /** 목록에서 캔버스로 끌어올 때 주고받는 데이터 */
-export const DRAG_MIME = 'application/x-thirdeye-node'
+export const DRAG_MIME = 'application/x-daedalus-node'
 export type DragItem = { kind: 'host'; id: string } | { kind: 'hosts'; name: string } | { kind: 'shape'; icon: ShapeIcon }
 
 export const SHAPES: Record<ShapeIcon, [label: string, icon: LucideIcon]> = {

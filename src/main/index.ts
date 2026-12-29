@@ -10,10 +10,10 @@ import { Prompts } from './prompts'
 import { listLocal, Sftp } from './sftp'
 import { Connections, friendlyError } from './ssh'
 import { importConfig, scanConfig } from './sshconfig'
-import { Store } from './store'
+import { importFromOldName, Store } from './store'
 import { Terminals } from './terminals'
 
-if (process.env.THIRDEYE_USER_DATA) app.setPath('userData', process.env.THIRDEYE_USER_DATA)
+if (process.env.DAEDALUS_USER_DATA) app.setPath('userData', process.env.DAEDALUS_USER_DATA)
 
 // 두 개가 함께 떠 있으면 서로의 저장 파일을 덮어쓴다.
 const primary = app.requestSingleInstanceLock()
@@ -82,6 +82,7 @@ function buildMenu(): void {
 
 void app.whenReady().then(() => {
   if (!primary) return
+  if (!process.env.DAEDALUS_USER_DATA) importFromOldName(join(app.getPath('appData'), 'thirdeye'), app.getPath('userData'))
   const store = new Store(app.getPath('userData'), {
     available: () =>
       safeStorage.isEncryptionAvailable() &&

@@ -15,7 +15,7 @@ import { Store } from '../src/main/store'
 import { Terminals } from '../src/main/terminals'
 import type { AppEvent, HostInput, PromptReply, Transfer } from '../src/shared/types'
 
-const root = mkdtempSync(join(tmpdir(), 'thirdeye-ssh-'))
+const root = mkdtempSync(join(tmpdir(), 'daedalus-ssh-'))
 const user = userInfo().username
 const ok: PromptReply = { values: [], remember: false }
 

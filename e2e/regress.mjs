@@ -8,7 +8,7 @@ import electron from 'electron'
 import { _electron } from 'playwright-core'
 import { keygen, startSshd } from './sshd.mjs'
 
-const root = mkdtempSync(join(tmpdir(), 'thirdeye-regress-'))
+const root = mkdtempSync(join(tmpdir(), 'daedalus-regress-'))
 const key = join(root, 'key')
 keygen(key)
 const server = await startSshd(root, 'a', [readFileSync(`${key}.pub`, 'utf8').trim()])
@@ -18,9 +18,9 @@ for (let i = 0; i < 3; i++) writeFileSync(join(root, 'up', `u${i}`), 'x')
 writeFileSync(join(root, 'home', 'local.txt'), 'x')
 const host = { id: 'h', label: 'h', address: '127.0.0.1', port: server.port, username: userInfo().username, auth: 'key', keyPath: key, tags: [], createdAt: 0 }
 const node = (id, x) => ({ id, type: 'host', position: { x, y: 0 }, width: 200, height: 60, data: { hostId: 'h', label: 'h' } })
-writeFileSync(join(data, 'thirdeye.json'), JSON.stringify({ version: 1, hosts: [host], topologies: [{ id: 't', name: 't', nodes: [node('a', 0), node('b', 300)], edges: [], updatedAt: 0 }] }))
-const env = { ...process.env, HOME: join(root, 'home'), THIRDEYE_USER_DATA: data }
-const saved = () => JSON.parse(readFileSync(join(data, 'thirdeye.json'), 'utf8')).topologies[0].nodes
+writeFileSync(join(data, 'daedalus.json'), JSON.stringify({ version: 1, hosts: [host], topologies: [{ id: 't', name: 't', nodes: [node('a', 0), node('b', 300)], edges: [], updatedAt: 0 }] }))
+const env = { ...process.env, HOME: join(root, 'home'), DAEDALUS_USER_DATA: data }
+const saved = () => JSON.parse(readFileSync(join(data, 'daedalus.json'), 'utf8')).topologies[0].nodes
 const app = await _electron.launch({ args: ['.', '--use-mock-keychain'], env, timeout: 15_000 })
 const page = await app.firstWindow({ timeout: 15_000 })
 page.setDefaultTimeout(6000)

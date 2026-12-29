@@ -1,5 +1,5 @@
-appId: dev.thirdeye.app
-productName: thirdeye
+appId: dev.daedalus.app
+productName: daedalus
 files:
   - out/**
   # ssh2의 선택 사항인 네이티브 모듈은 빌드한 컴퓨터의 경로가 남고 한 가지 CPU에서만 동작한다. 없으면 JS와 Node 암호화를 쓴다.

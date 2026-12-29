@@ -6,7 +6,7 @@ import { importConfig, scanConfig } from '../src/main/sshconfig'
 import type { Host, HostInput } from '../src/shared/types'
 
 function setup(config: string, extra: Record<string, string> = {}) {
-  const home = mkdtempSync(join(tmpdir(), 'thirdeye-cfg-'))
+  const home = mkdtempSync(join(tmpdir(), 'daedalus-cfg-'))
   mkdirSync(join(home, '.ssh'))
   writeFileSync(join(home, '.ssh/config'), config)
   for (const [name, text] of Object.entries(extra)) writeFileSync(join(home, '.ssh', name), text)

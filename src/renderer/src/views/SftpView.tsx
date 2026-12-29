@@ -3,7 +3,7 @@ import { memo, useEffect, useRef, useState, type DragEvent, type ReactNode, type
 import type { FileEntry, Listing } from '../../../shared/types'
 import { api, askText, attempt, confirm, onEvent, toast, useApp, usePick } from '../store'
 
-const MIME = 'application/x-thirdeye-files'
+const MIME = 'application/x-daedalus-files'
 type Side = 'local' | 'remote'
 
 export function formatSize(n: number): string {

@@ -17,7 +17,7 @@ test('서버 출력에서 OS 이름을 고른다', () => {
 })
 
 test('직접 적은 OS가 우선하고, 주소가 바뀌면 알아낸 값을 버린다', () => {
-  const store = new Store(mkdtempSync(join(tmpdir(), 'thirdeye-os-')), { available: () => true, encrypt: (t) => t, decrypt: (t) => t })
+  const store = new Store(mkdtempSync(join(tmpdir(), 'daedalus-os-')), { available: () => true, encrypt: (t) => t, decrypt: (t) => t })
   const input: HostInput = { label: 'a', address: 'a', port: 22, username: 'u', auth: 'auto', tags: [] }
   const { id } = store.saveHost(input)
   expect(store.setDetectedOs(id, 'Debian 12')).toBe(true)

@@ -7,7 +7,7 @@ import { _electron } from 'playwright-core'
 import { freePort, hasSshd, keygen, startSshd } from './sshd.mjs'
 
 if (!hasSshd) throw new Error('sshd가 없어 E2E 테스트를 실행할 수 없습니다.')
-const root = mkdtempSync(join(tmpdir(), 'thirdeye-e2e-'))
+const root = mkdtempSync(join(tmpdir(), 'daedalus-e2e-'))
 const shots = process.env.SHOTS ?? join(root, 'shots')
 mkdirSync(shots, { recursive: true })
 const key = join(root, 'key')
@@ -15,7 +15,7 @@ keygen(key)
 const pub = readFileSync(`${key}.pub`, 'utf8').trim()
 const servers = [await startSshd(root, 'a', [pub]), await startSshd(root, 'b', [pub])]
 const data = join(root, 'data')
-const saved = () => JSON.parse(readFileSync(join(data, 'thirdeye.json'), 'utf8'))
+const saved = () => JSON.parse(readFileSync(join(data, 'daedalus.json'), 'utf8'))
 const errors = []
 // 사용자의 실제 ~/.ssh를 읽지 않도록 홈 폴더도 분리한다.
 const home = join(root, 'home')
@@ -23,7 +23,7 @@ mkdirSync(join(home, '.ssh'), { recursive: true })
 writeFileSync(join(home, '.ssh', 'config'), 'Host gw\n  HostName gw.example.com\nHost inner\n  HostName 10.0.0.8\n  User deploy\n  ProxyJump gw\n')
 
 const launch = async () => {
-  const app = await _electron.launch({ ...(process.env.APP ? { executablePath: process.env.APP } : {}), args: [...(process.env.APP ? [] : ['.']), '--use-mock-keychain'], env: { ...process.env, HOME: home, THIRDEYE_USER_DATA: data }, timeout: 15_000 })
+  const app = await _electron.launch({ ...(process.env.APP ? { executablePath: process.env.APP } : {}), args: [...(process.env.APP ? [] : ['.']), '--use-mock-keychain'], env: { ...process.env, HOME: home, DAEDALUS_USER_DATA: data }, timeout: 15_000 })
   app.process().stderr.on('data', (d) => /error/i.test(d) && console.error(`[main] ${d}`))
   const page = await app.firstWindow({ timeout: 15_000 }).catch(async (err) => {
     await app.close()
@@ -265,7 +265,7 @@ try {
     await page.getByLabel('비밀번호', { exact: true }).last().fill('p4ss-plain')
     await button('저장').click()
     await poll(() => saved().secrets[hostId('gw')]?.password, '비밀번호 저장')
-    assert.ok(!readFileSync(join(data, 'thirdeye.json'), 'utf8').includes('p4ss-plain'))
+    assert.ok(!readFileSync(join(data, 'daedalus.json'), 'utf8').includes('p4ss-plain'))
     await shot('imported')
   })
 

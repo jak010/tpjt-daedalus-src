@@ -1,13 +1,13 @@
-# thirdeye
+# daedalus
 
 SSH 접속을 관리하고, 등록한 서버들의 관계를 직접 그려 볼 수 있는 데스크톱 앱입니다.
 
 ## 설치 (macOS)
 
-[Releases](https://github.com/jak010/tpjt-daedalus-src/releases)에서 Mac에 맞는 dmg를 받아 연 뒤, `thirdeye`를 `Applications`로 끌어다 놓습니다.
+[Releases](https://github.com/jak010/tpjt-daedalus-src/releases)에서 Mac에 맞는 dmg를 받아 연 뒤, `daedalus`를 `Applications`로 끌어다 놓습니다.
 
-- Apple Silicon(M1 이후): `thirdeye-<버전>-mac-arm64.dmg`
-- Intel: `thirdeye-<버전>-mac-x64.dmg`
+- Apple Silicon(M1 이후): `daedalus-<버전>-mac-arm64.dmg`
+- Intel: `daedalus-<버전>-mac-x64.dmg`
 
 Apple 개발자 인증서로 서명하고 공증한 앱이 아니어서 처음 열 때 macOS가 막습니다. 한 번 열어 본 뒤 **시스템 설정 → 개인정보 보호 및 보안**에서 **그래도 열기**를 누르면 됩니다.
 
@@ -41,7 +41,9 @@ Windows와 Linux에서는 탭 단축키에 Ctrl+Shift, 토폴로지와 화면 �
 
 ## 데이터
 
-앱 데이터 폴더의 `thirdeye.json`에 저장합니다. 비밀번호는 OS 키체인의 키로 암호화하며, 개인 키는 파일 경로만 저장합니다.
+앱 데이터 폴더의 `daedalus.json`에 저장합니다. 비밀번호는 OS 키체인의 키로 암호화하며, 개인 키는 파일 경로만 저장합니다.
+
+이전 이름(thirdeye)으로 쓰던 데이터는 처음 켤 때 자동으로 복사합니다. 저장했던 비밀번호는 옮길 수 없어 다시 입력해야 하며, 이전 데이터 폴더는 지우지 않습니다.
 
 ## 구조와 테스트
 

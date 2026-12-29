@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { _electron } from 'playwright-core'
 import { freePort, keygen, startSshd } from './sshd.mjs'
 
-const root = mkdtempSync(join(tmpdir(), 'thirdeye-feat-'))
+const root = mkdtempSync(join(tmpdir(), 'daedalus-feat-'))
 const shots = process.env.SHOTS ?? join(root, 'shots')
 const key = join(root, 'key')
 keygen(key)
@@ -17,7 +17,7 @@ const host = (id, group, extra = {}) => ({ id, label: id, address: '127.0.0.1', 
 const box = (id, label, color, x, y, width, height, parentId) => ({ id, type: 'group', position: { x, y }, width, height, parentId, data: { label, color } })
 const node = (id, hostId, x, y, parentId) => ({ id, type: 'host', position: { x, y }, width: 200, height: 60, parentId, data: { hostId, label: hostId } })
 const topology = (id, groupIds, nodes, edges = []) => ({ id, name: `그림-${id}`, groupIds, nodes, edges, updatedAt: 0 })
-writeFileSync(join(data, 'thirdeye.json'), JSON.stringify({
+writeFileSync(join(data, 'daedalus.json'), JSON.stringify({
   version: 1,
   groups: [{ id: 'g1', name: 'Prod 운영', color: 'blue' }, { id: 'g2', name: '개발', color: 'green' }, { id: 'g3', name: '다중', color: '#ff00aa' }],
   hosts: [host('live', 'Prod 운영'), host('dead', 'Prod 운영', { port: await freePort() }), host('inner', 'Prod 운영', { jumpHostId: 'live' }), host('dev', '개발'), host('multi', '다중')],
@@ -30,7 +30,7 @@ writeFileSync(join(data, 'thirdeye.json'), JSON.stringify({
   ]
 }))
 const launch = async () => {
-  const app = await _electron.launch({ args: ['.', '--use-mock-keychain'], env: { ...process.env, HOME: join(root, 'home'), THIRDEYE_USER_DATA: data }, timeout: 15_000 })
+  const app = await _electron.launch({ args: ['.', '--use-mock-keychain'], env: { ...process.env, HOME: join(root, 'home'), DAEDALUS_USER_DATA: data }, timeout: 15_000 })
   const page = await app.firstWindow({ timeout: 15_000 })
   page.setDefaultTimeout(7000)
   page.on('console', (m) => m.type() === 'error' && problems.push(m.text()))
@@ -148,7 +148,7 @@ try {
     await page.getByRole('complementary', { name: '추가할 항목' }).getByRole('button', { name: '서버', exact: true }).click()
     await page.locator('.canvas .shape-node', { hasText: '서버' }).waitFor()
     await page.waitForTimeout(600)
-    const t3 = JSON.parse(readFileSync(join(data, 'thirdeye.json'), 'utf8')).topologies.find((t) => t.id === 't3')
+    const t3 = JSON.parse(readFileSync(join(data, 'daedalus.json'), 'utf8')).topologies.find((t) => t.id === 't3')
     assert.equal(t3.nodes[0].data.icon, 'server')
     await shot('topology')
   })

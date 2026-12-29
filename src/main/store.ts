@@ -39,6 +39,25 @@ const GROUP_COLORS = ['blue', 'green', 'violet', 'amber', 'teal', 'pink', 'orang
 
 const validPort = (port: unknown): port is number => Number.isInteger(port) && (port as number) > 0 && (port as number) < 65536
 
+/**
+ * 앱 이름이 thirdeye였을 때의 데이터를 처음 한 번 복사해 온다. 원본은 그대로 둔다.
+ * OS 키체인의 암호화 키는 앱 이름별로 만들어져 이전 비밀번호를 풀 수 없으므로, 비밀번호는 빼고 다시 입력받는다.
+ */
+export function importFromOldName(oldDir: string, dir: string): void {
+  const from = join(oldDir, 'thirdeye.json')
+  const to = join(dir, 'daedalus.json')
+  if (existsSync(to) || !existsSync(from)) return
+  let text = readFileSync(from, 'utf8')
+  try {
+    text = JSON.stringify({ ...JSON.parse(text), secrets: {} }, null, 2)
+  } catch {
+    // 손상된 파일은 그대로 옮겨 Store가 보관하고 안내하게 한다.
+  }
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(`${to}.tmp`, text, { mode: 0o600 })
+  renameSync(`${to}.tmp`, to)
+}
+
 export class Store {
   private data: Data
   private file: string
@@ -47,7 +66,7 @@ export class Store {
 
   constructor(dir: string, private cipher: Cipher) {
     mkdirSync(dir, { recursive: true })
-    this.file = join(dir, 'thirdeye.json')
+    this.file = join(dir, 'daedalus.json')
     this.data = this.load()
     // 그룹이 별도 항목이 되기 전에 저장된 데이터는 호스트의 그룹 이름으로 목록을 만든다.
     const before = this.data.groups
