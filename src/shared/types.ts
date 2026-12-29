@@ -1,0 +1,229 @@
+export type AuthKind = 'auto' | 'password' | 'key'
+
+export interface Host {
+  id: string
+  label: string
+  address: string
+  port: number
+  username: string
+  auth: AuthKind
+  keyPath?: string
+  jumpHostId?: string
+  group?: string
+  tags: string[]
+  /** 사용자가 직접 적은 OS. 있으면 알아낸 값보다 우선한다. */
+  os?: string
+  /** 접속했을 때 서버에서 알아낸 OS */
+  osDetected?: string
+  createdAt: number
+  lastConnectedAt?: number
+}
+
+export const osOf = (h: Host): string | undefined => h.os ?? h.osDetected
+
+/** 렌더러에는 비밀번호 자체가 아니라 저장 여부만 전달한다. */
+export interface HostView extends Host {
+  hasPassword: boolean
+  hasPassphrase: boolean
+}
+
+export interface HostInput extends Omit<Host, 'id' | 'createdAt' | 'lastConnectedAt' | 'osDetected'> {
+  id?: string
+  /** undefined: 유지, null: 삭제, string: 교체 */
+  password?: string | null
+  passphrase?: string | null
+}
+
+/** 호스트 그룹. 호스트는 고유한 그룹 이름(Host.group)으로 소속을 나타낸다. */
+export interface HostGroup {
+  id: string
+  name: string
+  color: Color
+}
+export interface HostGroupInput extends Omit<HostGroup, 'id'> {
+  id?: string
+  /** 저장 후 이 그룹에 속할 호스트 전체 */
+  hostIds: string[]
+}
+
+/** 프리셋 이름 또는 사용자가 고른 '#rrggbb' */
+export type Color = string
+export const PRESETS: Record<string, [label: string, hex: string]> = {
+  slate: ['회색', '#8793aa'],
+  white: ['흰색', '#e5e9f1'],
+  red: ['빨강', '#ee6d6d'],
+  orange: ['주황', '#f0905a'],
+  amber: ['호박색', '#eaa83f'],
+  yellow: ['노랑', '#e8d44d'],
+  lime: ['연두', '#a9d15a'],
+  green: ['초록', '#5fc992'],
+  teal: ['청록', '#3fbfae'],
+  cyan: ['하늘색', '#5cc5df'],
+  blue: ['파랑', '#6ea3f2'],
+  indigo: ['남색', '#8088f5'],
+  violet: ['보라', '#b08cf0'],
+  magenta: ['자주', '#dc7fe0'],
+  pink: ['분홍', '#f283b0'],
+  brown: ['갈색', '#b98a68']
+}
+
+export type ShapeIcon = 'server' | 'internet' | 'loadbalancer' | 'database' | 'storage' | 'firewall' | 'user' | 'service' | 'note'
+
+export interface NodeBaseDoc {
+  id: string
+  position: { x: number; y: number }
+  width?: number
+  height?: number
+  parentId?: string
+}
+export interface HostNodeDoc extends NodeBaseDoc {
+  type: 'host'
+  data: { hostId: string; label: string; color?: Color }
+}
+export interface GroupNodeDoc extends NodeBaseDoc {
+  type: 'group'
+  /** hostGroupId: 호스트 그룹에서 만들어진 경우 그 그룹 */
+  data: { label: string; color: Color; hostGroupId?: string }
+}
+export interface ShapeNodeDoc extends NodeBaseDoc {
+  type: 'shape'
+  data: { label: string; icon: ShapeIcon; color?: Color }
+}
+export type TopoNode = HostNodeDoc | GroupNodeDoc | ShapeNodeDoc
+
+export type EdgeStyle = {
+  label: string
+  line: 'solid' | 'dashed'
+  arrow: 'none' | 'end' | 'both'
+  path: 'curve' | 'step' | 'straight'
+  color: Color
+}
+export interface TopoEdge {
+  id: string
+  source: string
+  target: string
+  sourceHandle?: string | null
+  targetHandle?: string | null
+  data: EdgeStyle
+}
+
+export interface Topology {
+  id: string
+  name: string
+  /** 이 그림과 연관된 호스트 그룹 */
+  groupIds?: string[]
+  nodes: TopoNode[]
+  edges: TopoEdge[]
+  updatedAt: number
+}
+
+export interface Forward {
+  id: string
+  label: string
+  hostId: string
+  type: 'local' | 'remote'
+  bindAddr: string
+  bindPort: number
+  targetHost: string
+  targetPort: number
+}
+export type ForwardInput = Omit<Forward, 'id'> & { id?: string }
+export interface ForwardStatus {
+  id: string
+  state: 'stopped' | 'starting' | 'active' | 'error'
+  error?: string
+}
+
+export interface KnownHost {
+  id: string
+  address: string
+  port: number
+  via?: string
+  keyType: string
+  fingerprint: string
+  addedAt: number
+}
+
+export interface FileEntry {
+  name: string
+  path: string
+  kind: 'file' | 'dir' | 'link' | 'other'
+  size: number
+  mtime: number
+}
+export interface Listing {
+  path: string
+  parent: string | null
+  entries: FileEntry[]
+}
+
+export interface Transfer {
+  id: string
+  sessionId: string
+  direction: 'upload' | 'download'
+  name: string
+  total: number
+  done: number
+  state: 'queued' | 'running' | 'done' | 'error' | 'cancelled'
+  error?: string
+}
+
+export interface ConfigCandidate {
+  alias: string
+  address: string
+  port: number
+  username: string
+  keyPath?: string
+  /** ProxyJump 순서(앞쪽이 먼저 거치는 호스트) */
+  jumps: string[]
+  exists: boolean
+}
+
+export type Prompt =
+  | {
+      id: string
+      kind: 'hostkey'
+      hostLabel: string
+      address: string
+      keyType: string
+      fingerprint: string
+      previous?: string
+    }
+  | {
+      id: string
+      kind: 'input'
+      hostLabel: string
+      title: string
+      message?: string
+      fields: { label: string; echo: boolean }[]
+      canRemember: boolean
+    }
+export interface PromptReply {
+  values: string[]
+  remember: boolean
+}
+
+export type ConnState = 'connecting' | 'connected' | 'idle'
+
+/** SSH 포트가 응답하는지 확인한 결과 */
+export interface Health {
+  state: 'up' | 'down' | 'unknown'
+  /** 응답까지 걸린 시간 */
+  ms?: number
+  reason?: string
+}
+
+export type AppEvent =
+  | { t: 'health'; hostId: string; health: Health }
+  | { t: 'hosts' }
+  | { t: 'knownHosts' }
+  | { t: 'conn'; hostId: string; state: ConnState }
+  | { t: 'term:data'; id: string; data: Uint8Array }
+  | { t: 'term:exit'; id: string; error?: string }
+  | { t: 'sftp:exit'; id: string; error?: string }
+  | { t: 'prompt'; prompt: Prompt }
+  | { t: 'prompt:cancel'; id: string }
+  | { t: 'transfer'; transfer: Transfer }
+  | { t: 'forward'; status: ForwardStatus }
+  /** 메뉴에서 고른 화면 크기 조절. 1: 크게, -1: 작게, 0: 100% */
+  | { t: 'zoom'; step: 1 | -1 | 0 }

@@ -1,0 +1,26 @@
+appId: dev.thirdeye.app
+productName: thirdeye
+files:
+  - out/**
+  # ssh2의 선택 사항인 네이티브 모듈은 빌드한 컴퓨터의 경로가 남고 한 가지 CPU에서만 동작한다. 없으면 JS와 Node 암호화를 쓴다.
+  - '!**/node_modules/{cpu-features,buildcheck,nan}/**'
+  - '!**/node_modules/ssh2/lib/protocol/crypto/build/**'
+npmRebuild: false
+publish:
+  provider: github
+  owner: jak010
+  repo: tpjt-daedalus-src
+mac:
+  category: public.app-category.developer-tools
+  target:
+    - target: dmg
+      arch: [arm64, x64]
+  artifactName: ${productName}-${version}-mac-${arch}.${ext}
+  # 개발자 인증서가 없어 임시(ad-hoc) 서명만 한다. 인증서가 생기면 아래 두 줄을 지운다.
+  identity: '-'
+  hardenedRuntime: false
+win:
+  target: [nsis]
+linux:
+  target: [AppImage]
+  category: Development
