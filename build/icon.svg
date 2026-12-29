@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- 미로(다이달로스)의 길을 토폴로지의 노드와 선으로 나타낸다. -->
+  <defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2b3140"/><stop offset="1" stop-color="#11141b"/></linearGradient></defs>
+  <rect x="103" y="103" width="818" height="818" rx="183" fill="url(#bg)" stroke="#4a5266" stroke-width="6"/>
+  <g fill="none" stroke="#8793aa" stroke-width="38" stroke-linecap="round">
+    <path d="M655.7 782.2 A306 306 0 1 1 782.2 655.7"/>
+    <path d="M479.1 357.5 A158 158 0 1 1 357.5 479.1"/>
+  </g>
+  <path d="M728.4 728.4 L676.0 676.0 A232 232 0 0 1 348.0 348.0 L512 512" fill="none" stroke="#e0a850" stroke-width="30" stroke-linejoin="round"/>
+  <g fill="#e0a850"><circle cx="728.4" cy="728.4" r="46"/><circle cx="348.0" cy="676.0" r="42"/><circle cx="512.0" cy="512.0" r="54"/></g>
+</svg>
