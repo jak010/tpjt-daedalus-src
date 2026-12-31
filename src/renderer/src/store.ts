@@ -30,7 +30,7 @@ export interface TermTab {
   /** 입력을 받는 화면 */
   focus: string
 }
-export type View = 'hosts' | 'groups' | 'topology' | 'forwards' | 'auths' | 'known'
+export type View = 'hosts' | 'groups' | 'topology' | 'forwards' | 'auths' | 'known' | 'sftp'
 
 export interface Dialog {
   title: string
@@ -56,7 +56,7 @@ interface State {
   canStoreSecrets: boolean
   mac: boolean
 
-  /** 'home', 'sftp' 또는 터미널 탭 id */
+  /** 'home' 또는 터미널 탭 id */
   active: string
   view: View
   topologyId: string | null
@@ -276,7 +276,7 @@ export function stepPane(step: 1 | -1): void {
 export const resizeSplit = (tabId: string, splitId: string, ratio: number): void =>
   patchTab(tabId, (t) => ({ layout: setRatio(t.layout, splitId, ratio) }))
 
-export const openSftp = (hostId: string): void => set({ active: 'sftp', sftpRequest: hostId })
+export const openSftp = (hostId: string): void => set({ active: 'home', view: 'sftp', sftpRequest: hostId })
 export function reconnect(paneId: string): void {
   set((s) => ({
     panes: s.panes.map((p) => (p.id === paneId ? { ...p, session: crypto.randomUUID(), state: 'connecting', error: undefined } : p))

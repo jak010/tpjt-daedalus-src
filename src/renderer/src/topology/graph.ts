@@ -9,13 +9,45 @@ export type Rect = Point & { width: number; height: number }
 export const HOST_SIZE = { width: 200, height: 60 }
 /** 카드에서 아이콘과 여백이 차지하는 폭, 주소 글꼴의 한 글자 폭, 더는 늘리지 않는 폭 */
 const [CARD_SIDES, CHAR, MAX_HOST] = [55, 6.95, 520]
-type Address = Pick<HostView, 'username' | 'address'>
+type Address = Pick<HostView, 'username' | 'address' | 'memo'>
 const addressLength = (h: Address): number => h.username.length + 1 + h.address.length
 /** 접속 정보가 한 줄에 들어가는 카드 폭. 양 끝과 가운데(위아래 연결점)가 모두 20px 격자에 놓이도록 40px씩 늘린다. */
 export const hostWidth = (h: Address): number =>
   Math.min(MAX_HOST, Math.max(HOST_SIZE.width, Math.ceil((CARD_SIDES + addressLength(h) * CHAR) / 40) * 40))
-/** 접속 정보가 hostWidth 안에서도 한 줄을 넘는지 */
-export const wrapsAddress = (h: Address): boolean => CARD_SIDES + addressLength(h) * CHAR > MAX_HOST
+
+/** 카드에 보여주는 메모의 최대 줄 수. 더 길면 줄이고 툴팁과 속성 창에서 보게 한다. */
+const MAX_MEMO = 8
+/** 메모(11px)의 폭. 글꼴을 재지 않고 넉넉히 어림한다. */
+const textWidth = (text: string): number => [...text].reduce((sum, c) => sum + (c.length > 1 ? 15 : c > '\u10ff' ? 11 : 7), 0)
+/** 메모가 카드 안에서 차지하는 줄 수. 한글은 글자마다, 나머지는 낱말마다 줄을 바꾼다. */
+export function memoLines(h: Address): number {
+  const memo = h.memo?.trim()
+  if (!memo) return 0
+  const room = hostWidth(h) - CARD_SIDES
+  let lines = 0
+  for (const paragraph of memo.split('\n')) {
+    let used = 0
+    lines++
+    for (const part of paragraph.match(/\s+|[^\s\u{1100}-\u{10ffff}]+|./gu) ?? []) {
+      const width = textWidth(part)
+      if (used + width <= room) used += width
+      else if (!part.trim()) used = room // 줄 끝의 공백은 다음 줄로 넘어가지 않는다.
+      else {
+        // 한 줄보다 긴 낱말은 새 줄에서 시작해 중간에 나뉜다.
+        lines += (used ? 1 : 0) + Math.ceil(width / room) - 1
+        used = width % room || room
+      }
+    }
+  }
+  return Math.min(MAX_MEMO, lines)
+}
+/** 이름, 주소, 메모가 모두 들어가는 카드 높이. 줄 높이와 간격은 styles.css의 .node-text와 같다. */
+export const hostHeight = (h: Address): number => {
+  const address = CARD_SIDES + addressLength(h) * CHAR > MAX_HOST ? 2 : 1
+  const lines = memoLines(h)
+  return Math.max(HOST_SIZE.height, Math.ceil((9 + 17 + 3 + address * 13 + (lines ? 3 + lines * 14 : 0)) / 20) * 20)
+}
+const hostSize = (h: Address): { width: number; height: number } => ({ width: hostWidth(h), height: hostHeight(h) })
 // 격자(10, 20px)의 배수로 두어, 상자를 옮겨도 안의 호스트가 격자에서 어긋나지 않게 한다.
 const PAD = 20
 const HEADER = 40
@@ -285,68 +317,72 @@ const hostNode = (host: HostView, position: Point, parentId?: string): FlowNode 
 /** 놓은 지점이 노드의 중앙이 되도록 호스트를 추가한다. */
 export function addHost(nodes: FlowNode[], host: HostView, at: Point): FlowNode[] {
   const { position, parentId } = place(nodes, at)
-  const node = hostNode(host, { x: position.x - hostWidth(host) / 2, y: position.y - HOST_SIZE.height / 2 }, parentId)
-  return sortByDepth([...deselect(nodes), { ...node, width: hostWidth(host), selected: true }])
+  const size = hostSize(host)
+  const node = hostNode(host, { x: position.x - size.width / 2, y: position.y - size.height / 2 }, parentId)
+  return sortByDepth([...deselect(nodes), { ...node, ...size, selected: true }])
 }
 
 /** 상자의 빈자리에 호스트를 추가한다. 자리가 없으면 상자를 아래로 키운다. */
 export function addHostInto(nodes: FlowNode[], boxId: string, host: HostView): FlowNode[] {
   if (!index(nodes).has(boxId)) return nodes
-  const width = hostWidth(host)
-  const node = { ...hostNode(host, freeSlot(nodes, boxId, width), boxId), width, selected: true }
+  const size = hostSize(host)
+  const node = { ...hostNode(host, freeSlot(nodes, boxId, size), boxId), ...size, selected: true }
   return growAround(sortByDepth([...deselect(nodes), node]), [node.id])
 }
 
 const overlaps = (a: Rect, b: Rect): boolean => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
 const localRect = (n: FlowNode): Rect => ({ ...n.position, ...sizeOf(n) })
 /** 상자 안에서 다른 항목과 겹치지 않는 첫 자리 */
-function freeSlot(nodes: FlowNode[], boxId: string, width: number, exceptId?: string): Point {
+function freeSlot(nodes: FlowNode[], boxId: string, size: { width: number; height: number }, exceptId?: string): Point {
   const box = index(nodes).get(boxId)!
   const taken = nodes.filter((n) => n.parentId === boxId && n.id !== exceptId).map(localRect)
   const cols = Math.max(1, Math.floor((sizeOf(box).width - PAD * 2 + GAP) / (HOST_SIZE.width + GAP)))
   for (let i = 0; ; i++) {
     const at = { x: PAD + (i % cols) * (HOST_SIZE.width + GAP), y: HEADER + Math.floor(i / cols) * (HOST_SIZE.height + GAP) }
-    const fits = i % cols === 0 || at.x + width <= sizeOf(box).width - PAD
-    if (fits && !taken.some((t) => overlaps({ ...at, ...HOST_SIZE, width }, t))) return at
+    const fits = i % cols === 0 || at.x + size.width <= sizeOf(box).width - PAD
+    if (fits && !taken.some((t) => overlaps({ ...at, ...size }, t))) return at
   }
 }
 /**
- * 호스트 카드의 폭을 접속 정보 길이에 맞춘다. 폭이 달라진 만큼 오른쪽 항목을 옮기고 상자 폭도 맞춰, 열과 간격을 그대로 지킨다.
- * 바뀐 것이 없으면 받은 배열을 그대로 돌려준다.
+ * 호스트 카드의 폭을 접속 정보에, 높이를 메모에 맞춘다. 달라진 만큼 오른쪽과 아래 항목을 옮기고
+ * 상자 크기도 맞춰, 줄과 열의 간격을 그대로 지킨다. 바뀐 것이 없으면 받은 배열을 그대로 돌려준다.
  */
-export function fitHosts(nodes: FlowNode[], hosts: (Address & { id: string })[]): FlowNode[] {
+export const fitHosts = (nodes: FlowNode[], hosts: (Address & { id: string })[]): FlowNode[] => {
   const byHost = new Map(hosts.map((h) => [h.id, h]))
-  const width = new Map<string, number>()
+  return fitAxis(fitAxis(nodes, byHost, 'x', 'width', hostWidth, 160), byHost, 'y', 'height', hostHeight, 100)
+}
+function fitAxis(nodes: FlowNode[], byHost: Map<string, Address>, axis: 'x' | 'y', side: 'width' | 'height', want: (h: Address) => number, minBox: number): FlowNode[] {
+  const size = new Map<string, number>()
   for (const n of nodes) {
     const host = n.type === 'host' ? byHost.get(n.data.hostId) : undefined
-    if (host && hostWidth(host) !== sizeOf(n).width) width.set(n.id, hostWidth(host))
+    if (host && want(host) !== sizeOf(n)[side]) size.set(n.id, want(host))
   }
-  if (!width.size) return nodes
+  if (!size.size) return nodes
   const inside = new Map<string | undefined, FlowNode[]>()
   for (const n of nodes) inside.set(n.parentId, [...(inside.get(n.parentId) ?? []), n])
-  const x = new Map<string, number>()
-  const rightOf = (n: FlowNode): number => n.position.x + sizeOf(n).width
+  const moved = new Map<string, number>()
+  const endOf = (n: FlowNode): number => n.position[axis] + sizeOf(n)[side]
   const settle = (parentId?: string): void => {
     const items = inside.get(parentId) ?? []
-    for (const n of items) if (n.type === 'group') settle(n.id) // 안쪽 상자의 폭부터 정한다.
-    const newRight = (n: FlowNode): number => (x.get(n.id) ?? n.position.x) + (width.get(n.id) ?? sizeOf(n).width)
-    const byRight = [...items].sort((a, b) => rightOf(a) - rightOf(b))
+    for (const n of items) if (n.type === 'group') settle(n.id) // 안쪽 상자의 크기부터 정한다.
+    const newEnd = (n: FlowNode): number => (moved.get(n.id) ?? n.position[axis]) + (size.get(n.id) ?? sizeOf(n)[side])
+    const byEnd = [...items].sort((a, b) => endOf(a) - endOf(b))
     let [passed, before, after] = [0, -Infinity, -Infinity]
-    for (const n of [...items].sort((a, b) => a.position.x - b.position.x)) {
-      // 왼쪽 항목들 가운데 가장 오른쪽 끝이 움직인 만큼 함께 옮긴다. 폭이 다시 줄면 그만큼 돌아온다.
-      for (; passed < byRight.length && rightOf(byRight[passed]) <= n.position.x; passed++) {
-        before = rightOf(byRight[passed])
-        after = Math.max(after, newRight(byRight[passed]))
+    for (const n of [...items].sort((a, b) => a.position[axis] - b.position[axis])) {
+      // 앞선 항목들 가운데 가장 먼 끝이 움직인 만큼 함께 옮긴다. 크기가 다시 줄면 그만큼 돌아온다.
+      for (; passed < byEnd.length && endOf(byEnd[passed]) <= n.position[axis]; passed++) {
+        before = endOf(byEnd[passed])
+        after = Math.max(after, newEnd(byEnd[passed]))
       }
-      if (passed && after !== before) x.set(n.id, n.position.x + after - before)
+      if (passed && after !== before) moved.set(n.id, n.position[axis] + after - before)
     }
     const box = parentId ? index(nodes).get(parentId) : undefined
-    const grown = items.length ? Math.max(...items.map(newRight)) - Math.max(...items.map(rightOf)) : 0
-    if (box && grown) width.set(box.id, Math.max(160, sizeOf(box).width + grown))
+    const grown = items.length ? Math.max(...items.map(newEnd)) - Math.max(...items.map(endOf)) : 0
+    if (box && grown) size.set(box.id, Math.max(minBox, sizeOf(box)[side] + grown))
   }
   settle()
-  return nodes.map((n) => (width.has(n.id) || x.has(n.id)
-    ? { ...n, width: width.get(n.id) ?? n.width, position: { ...n.position, x: x.get(n.id) ?? n.position.x } } : n))
+  return nodes.map((n) => (size.has(n.id) || moved.has(n.id)
+    ? { ...n, [side]: size.get(n.id) ?? n[side], position: { ...n.position, [axis]: moved.get(n.id) ?? n.position[axis] } } : n))
 }
 
 /** 방금 상자에 들어온 항목을 정리한다. 다른 항목을 가리는 호스트는 빈자리로 옮기고, 상자를 알맞게 키운다. */
@@ -355,7 +391,7 @@ export function settleIn(nodes: FlowNode[], ids: string[]): FlowNode[] {
     const n = index(acc).get(id)
     if (n?.type !== 'host' || !n.parentId) return acc
     if (!acc.some((o) => o.id !== id && o.parentId === n.parentId && overlaps(localRect(o), localRect(n)))) return acc
-    const position = freeSlot(acc, n.parentId, sizeOf(n).width, id)
+    const position = freeSlot(acc, n.parentId, sizeOf(n), id)
     return acc.map((o) => (o.id === id ? { ...o, position } : o))
   }, nodes)
   return growAround(next, ids)

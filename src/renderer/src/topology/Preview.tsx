@@ -40,7 +40,7 @@ export function TopologyPreview({ topology, onOpen }: { topology: Topology; onOp
         <div className="preview-fill">
           {nodes.length ? (
             <ReactFlow
-              key={`${topology.updatedAt} ${nodes.map((n) => n.width).join()}`} id={`preview-${topology.id}`} // id가 겹치면 화살표 모양이 다른 그림의 것과 섞인다.
+              key={`${topology.updatedAt} ${nodes.map((n) => `${n.width}x${n.height}`).join()}`} id={`preview-${topology.id}`} // id가 겹치면 화살표 모양이 다른 그림의 것과 섞인다.
               defaultNodes={nodes as Node[]} defaultEdges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
               connectionMode={ConnectionMode.Loose} deleteKeyCode={null} selectionKeyCode={null} multiSelectionKeyCode={null} panActivationKeyCode={null}
               nodesDraggable={false} nodesConnectable={false} nodesFocusable={false} edgesFocusable={false} elementsSelectable={false}

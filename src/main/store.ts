@@ -178,15 +178,15 @@ export class Store {
   }
   private auth(id: string): AuthTemplate {
     const auth = this.data.auths.find((a) => a.id === id)
-    if (!auth) throw new Error('인증 템플릿을 찾을 수 없습니다.')
+    if (!auth) throw new Error('로그인 정보를 찾을 수 없습니다.')
     return auth
   }
   /** 연결된 호스트에도 반영하고, 다시 인증해야 하는 호스트의 id를 돌려준다. */
   saveAuth(input: AuthTemplateInput): string[] {
     const name = input.name.trim()
-    if (!name) throw new Error('템플릿 이름을 입력하세요.')
+    if (!name) throw new Error('로그인 정보의 이름을 입력하세요.')
     const prev = input.id ? this.auth(input.id) : undefined
-    if (this.data.auths.some((a) => a.name === name && a.id !== input.id)) throw new Error(`"${name}" 템플릿이 이미 있습니다.`)
+    if (this.data.auths.some((a) => a.name === name && a.id !== input.id)) throw new Error(`"${name}" 로그인 정보가 이미 있습니다.`)
     const keyPath = input.auth === 'key' ? input.keyPath?.trim() : undefined
     if (input.auth === 'key' && !keyPath) throw new Error('개인 키 파일을 선택하세요.')
     const auth: AuthTemplate = { id: prev?.id ?? randomUUID(), name, username: input.username?.trim() || undefined, auth: input.auth, keyPath }

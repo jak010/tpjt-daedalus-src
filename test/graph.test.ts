@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import {
-  absolute, addHost, addHostGroup, addHostInto, addMissingHosts, adopt, fitHosts, areaSources, arrange, buildFromGroups, gapsAround, groupHosts, groupNodes, growAround, reparent, settleIn, snapNodes, toDocument, ungroup, type FlowNode
+  absolute, addHost, addHostGroup, addHostInto, addMissingHosts, adopt, fitHosts, areaSources, arrange, buildFromGroups, gapsAround, groupHosts, groupNodes, growAround, memoLines, reparent, settleIn, snapNodes, toDocument, ungroup, type FlowNode
 } from '../src/renderer/src/topology/graph'
 import type { HostView, Topology } from '../src/shared/types'
 
@@ -199,6 +199,26 @@ test('어긋나게 나란히 놓은 호스트는 한 줄로, 아래에 놓은 �
   const at = (x: number, y: number) => get(arrange([g('G', 0, 0, 600, 300), h('a', 26, 47, 'G'), h('b', x, y, 'G')], ['G']), 'b').position
   expect(at(300, 90).y).toBe(40)
   expect(at(40, 100).y).toBeGreaterThan(100)
+})
+
+test('메모가 길면 폭은 그대로 두고 카드를 아래로 늘리며, 아래 항목과 상자를 그만큼 옮긴다', () => {
+  const H = [{ id: 'a', username: 'root', address: '10.0.0.5', memo: '재시작하기 전에 담당자에게 알려 주세요.' }, { id: 'b', username: 'root', address: '10.0.0.6', memo: '짧은 메모' }]
+  const nodes = [g('G', 0, 0, 240, 200), h('a', 20, 40, 'G'), h('b', 20, 120, 'G'), h('out', 0, 240)]
+  const next = fitHosts(nodes, H)
+  const by = get(next, 'a').height! - 60
+  expect(by).toBeGreaterThan(0)
+  expect(by % 20).toBe(0)
+  expect([get(next, 'a').width, get(next, 'b').height]).toEqual([200, 60])
+  expect([get(next, 'b').position.y, get(next, 'G').height, get(next, 'out').position.y]).toEqual([120 + by, 200 + by, 240 + by])
+  expect(fitHosts(next, H)).toBe(next) // 되풀이해도 더 움직이지 않는다
+  expect(fitHosts(next, H.map((x) => ({ ...x, memo: undefined }))).map((n) => [n.position, n.width, n.height])).toEqual(nodes.map((n) => [n.position, n.width, n.height]))
+})
+
+test('메모의 줄 수: 직접 바꾼 줄을 지키고, 긴 낱말은 나누며, 너무 길면 제한한다', () => {
+  const lines = (memo?: string) => memoLines({ username: 'root', address: '10.0.0.5', memo })
+  expect([lines(), lines('  '), lines('짧은 메모'), lines('첫 줄\n둘째 줄')]).toEqual([0, 0, 1, 2])
+  expect(lines('a'.repeat(50))).toBe(3)
+  expect(lines('가'.repeat(1000))).toBe(8)
 })
 
 test('접속 정보가 길면 카드 폭을 격자 단위로 늘리고, 오른쪽 항목과 상자를 그만큼 옮긴다', () => {

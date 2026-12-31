@@ -56,14 +56,14 @@ export function readSetup(text: string): Setup {
 
   // 인증 템플릿이 생기기 전에 내보낸 파일에는 없다.
   const auths = unique(list(root.auths ?? [], 'auths').map((a, i): AuthTemplate => {
-    const at = `인증 템플릿 ${i + 1}`
+    const at = `로그인 정보 ${i + 1}`
     const auth = one(a.auth, ['auto', 'password', 'key'] as const, `${at}의 인증 방식`)
     return {
       id: id(a.id, `${at}의 id`), name: str(a.name, `${at}의 이름`).trim(), username: opt(a.username, `${at}의 사용자 이름`)?.trim(),
       auth, keyPath: auth === 'key' ? str(a.keyPath, `${at}의 개인 키 경로`) : undefined
     }
-  }), '인증 템플릿')
-  if (new Set(auths.map((a) => a.name)).size !== auths.length) fail('인증 템플릿 이름이 겹칩니다')
+  }), '로그인 정보')
+  if (new Set(auths.map((a) => a.name)).size !== auths.length) fail('로그인 정보 이름이 겹칩니다')
 
   const hosts = unique(list(root.hosts, 'hosts').map((h, i): Host => {
     const at = `호스트 ${i + 1}`
@@ -71,7 +71,7 @@ export function readSetup(text: string): Setup {
     return {
       id: id(h.id, `${at}의 id`), label: str(h.label, `${at}의 이름`), address: str(h.address, `${at}의 주소`).trim(), port: port(h.port, `${at}의 포트`),
       username: str(h.username, `${at}의 사용자 이름`).trim(), auth, keyPath: auth === 'key' ? str(h.keyPath, `${at}의 개인 키 경로`) : undefined,
-      authId: opt(h.authId, `${at}의 인증 템플릿`), jumpHostId: opt(h.jumpHostId, `${at}의 점프 호스트`), group: opt(h.group, `${at}의 그룹`)?.trim(), tags: strings(h.tags, `${at}의 태그`),
+      authId: opt(h.authId, `${at}의 로그인 정보`), jumpHostId: opt(h.jumpHostId, `${at}의 점프 호스트`), group: opt(h.group, `${at}의 그룹`)?.trim(), tags: strings(h.tags, `${at}의 태그`),
       os: opt(h.os, `${at}의 OS`), osDetected: opt(h.osDetected, `${at}의 OS`), memo: opt(h.memo, `${at}의 메모`), memoColor: opt(h.memoColor, `${at}의 메모 색`),
       createdAt: optNum(h.createdAt, `${at}의 생성 시각`) ?? Date.now()
     }
@@ -80,7 +80,7 @@ export function readSetup(text: string): Setup {
   for (const h of hosts) if (h.jumpHostId && !hostIds.has(h.jumpHostId)) fail(`"${h.label}"의 점프 호스트가 파일에 없습니다`)
 
   const authIds = new Set(auths.map((a) => a.id))
-  for (const h of hosts) if (h.authId && !authIds.has(h.authId)) fail(`"${h.label}"의 인증 템플릿이 파일에 없습니다`)
+  for (const h of hosts) if (h.authId && !authIds.has(h.authId)) fail(`"${h.label}"의 로그인 정보가 파일에 없습니다`)
 
   const groups = unique(list(root.groups, 'groups').map((g, i): HostGroup => {
     const at = `그룹 ${i + 1}`

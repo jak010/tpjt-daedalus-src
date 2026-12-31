@@ -177,7 +177,7 @@ function PromptView() {
           </Field>
         ))}
         {p.canRemember && (
-          <label className="check"><input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} /> {p.rememberIn ? `"${p.rememberIn}" 인증 템플릿에 암호화해 저장 (연결된 호스트가 함께 사용)` : '이 기기에 암호화해 저장'}</label>
+          <label className="check"><input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} /> {p.rememberIn ? `"${p.rememberIn}" 로그인 정보에 암호화해 저장 (연결된 호스트가 함께 사용)` : '이 기기에 암호화해 저장'}</label>
         )}
         <footer>
           <button type="button" onClick={() => reply(false)}>취소</button>

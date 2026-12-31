@@ -56,10 +56,10 @@ export function Editor({ topology, insert, onInserted }: { topology: Topology; i
     return autoArrange && boxes.length ? arrangeBoxes(ns, boxes) : ns
   }, [autoArrange, arrangeBoxes])
 
-  // --- 카드 폭 ---
+  // --- 카드 크기 ---
   const allHosts = useApp((s) => s.hosts)
   useEffect(() => {
-    // 호스트를 더하거나 접속 정보를 고치면 카드 폭과 그 오른쪽 배치를 맞춘다.
+    // 호스트를 더하거나 접속 정보나 메모를 고치면 카드 크기와 그 주변 배치를 맞춘다.
     if (!nodes.some((n) => n.dragging || n.resizing)) setNodes((ns) => fitHosts(ns, allHosts))
   }, [nodes, allHosts])
 

@@ -263,7 +263,7 @@ export function HostForm({ host, onClose }: { host?: HostView; onClose(): void }
         <fieldset>
           <legend>로그인</legend>
           <AuthSelect value={f.authId} onChange={(authId) => put({ authId })} />
-          <Field label="사용자 이름"><input spellCheck={false} disabled={!!template?.username} title={template?.username && '인증 템플릿에서 정한 이름입니다'} value={template?.username ?? f.username} onChange={(e) => put({ username: e.target.value })} /></Field>
+          <Field label="사용자 이름"><input spellCheck={false} disabled={!!template?.username} title={template?.username && '로그인 정보에서 정한 이름입니다'} value={template?.username ?? f.username} onChange={(e) => put({ username: e.target.value })} /></Field>
           {!template && <AuthFields value={f} stored={host} onChange={put} />}
         </fieldset>
         <fieldset>
@@ -289,7 +289,7 @@ export function HostForm({ host, onClose }: { host?: HostView; onClose(): void }
   )
 }
 
-const KINDS = [['hosts', '호스트'], ['groups', '그룹'], ['auths', '인증 템플릿'], ['topologies', '토폴로지'], ['forwards', '포워딩 규칙']] as const
+const KINDS = [['hosts', '호스트'], ['groups', '그룹'], ['auths', '로그인 정보'], ['topologies', '토폴로지'], ['forwards', '포워딩 규칙']] as const
 const some = (labels: string[]): string => labels.slice(0, 5).join(', ') + (labels.length > 5 ? ` 외 ${labels.length - 5}개` : '')
 
 /** ~/.ssh/config나 다른 환경에서 내보낸 JSON 파일을 가져오고, 지금 설정을 JSON 파일로 내보낸다. */
@@ -327,7 +327,7 @@ function TransferMenu() {
             {KINDS.map(([kind, label]) => <div key={kind} className="contents"><dt>{label}</dt><dd>추가 {preview.counts[kind].add}개, 바꿈 {preview.counts[kind].update}개</dd></div>)}
           </dl>
           {!!preview.needPassword.length && <p className="warn-text">비밀번호는 파일에 없어 접속할 때 입력해야 합니다: {some(preview.needPassword)}</p>}
-          {!!preview.unlinked.length && <p className="warn-text">저장된 비밀번호가 새 서버로 전송되지 않도록 인증 템플릿과 연결하지 않습니다. 확인한 뒤 호스트 편집에서 연결하세요: {some(preview.unlinked)}</p>}
+          {!!preview.unlinked.length && <p className="warn-text">저장된 비밀번호가 새 서버로 전송되지 않도록 로그인 정보와 연결하지 않습니다. 확인한 뒤 호스트 편집에서 연결하세요: {some(preview.unlinked)}</p>}
           {!!preview.missingKey.length && <p className="warn-text">개인 키 파일이 이 컴퓨터에 없습니다: {some(preview.missingKey)}</p>}
           <footer>
             <button onClick={() => setPreview(null)}>취소</button>

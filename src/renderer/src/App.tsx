@@ -13,13 +13,11 @@ import { KnownHostsView } from './views/KnownHostsView'
 import { SftpView } from './views/SftpView'
 import { TerminalView } from './views/TerminalView'
 
-const NAV: [View, string, typeof Server][] = [
-  ['hosts', '호스트', Server],
-  ['groups', '그룹', Boxes],
-  ['topology', '토폴로지', Network],
-  ['forwards', '포트 포워딩', Waypoints],
-  ['auths', '인증 템플릿', KeyRound],
-  ['known', '알려진 호스트', ShieldCheck]
+/** 여는 목적에 따라 나눈 메뉴. 자주 여는 묶음을 위에 둔다. */
+const NAV: [string, [View, string, typeof Server][]][] = [
+  ['서버', [['hosts', '호스트', Server], ['groups', '그룹', Boxes], ['topology', '토폴로지', Network]]],
+  ['연결', [['sftp', 'SFTP', FolderSync], ['forwards', '포트 포워딩', Waypoints]]],
+  ['보안', [['auths', '로그인 정보', KeyRound], ['known', '신뢰한 서버', ShieldCheck]]]
 ]
 
 export function App() {
@@ -39,7 +37,7 @@ export function App() {
       else if (e.code === 'KeyE' && !s.mac) splitActive('col')
       else if (e.code === 'BracketRight' || e.code === 'BracketLeft') stepPane(e.code === 'BracketRight' ? 1 : -1)
       else if (/^Digit[1-9]$/.test(e.code)) {
-        const target = ['home', 'sftp', ...s.tabs.map((t) => t.id)][Number(e.code.slice(5)) - 1]
+        const target = ['home', ...s.tabs.map((t) => t.id)][Number(e.code.slice(5)) - 1]
         if (target) go(target)
       } else return
       e.preventDefault()
@@ -52,7 +50,6 @@ export function App() {
     <div className="app">
       <header className="titlebar">
         <button className="tab" aria-current={active === 'home'} onClick={() => go('home')}><Eye size={15} /> 홈</button>
-        <button className="tab" aria-current={active === 'sftp'} onClick={() => go('sftp')}><FolderSync size={15} /> SFTP</button>
         <span className="sep" />
         <div className="term-tabs">
           {tabs.map((t) => {
@@ -86,8 +83,13 @@ export function App() {
       <div className="stage">
         <div className="home" hidden={active !== 'home'}>
           <nav className="side" aria-label="주 메뉴">
-            {NAV.map(([id, label, Icon]) => (
-              <button key={id} aria-current={view === id} onClick={() => useApp.setState({ view: id })}><Icon size={17} /> {label}</button>
+            {NAV.map(([title, items]) => (
+              <div key={title} className="side-group" role="group" aria-label={title}>
+                <span className="side-title" aria-hidden>{title}</span>
+                {items.map(([id, label, Icon]) => (
+                  <button key={id} aria-current={view === id} onClick={() => useApp.setState({ view: id })}><Icon size={17} /> {label}</button>
+                ))}
+              </div>
             ))}
             <span className="grow" />
             <ZoomControl />
@@ -98,8 +100,9 @@ export function App() {
           {view === 'forwards' && <ForwardsView />}
           {view === 'auths' && <AuthsView />}
           {view === 'known' && <KnownHostsView />}
+          {/* 다른 메뉴로 옮겨도 연결과 보던 폴더를 유지하도록 숨기기만 한다. */}
+          <div className="keep" hidden={view !== 'sftp'}><SftpView /></div>
         </div>
-        <div className="fill" hidden={active !== 'sftp'}><SftpView /></div>
         {/* 화면을 나누거나 닫아도 다른 터미널이 새로 만들어지지 않도록, 배치와 상관없이 한 줄로 두고 위치만 정한다. */}
         {panes.map((p) => {
           const at = placed.find((x) => x.panes.has(p.id))

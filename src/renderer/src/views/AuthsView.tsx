@@ -51,7 +51,7 @@ export function AuthSelect({ value, onChange }: { value: string; onChange(id: st
   const { auths } = usePick('auths')
   const picked = auths.find((a) => a.id === value)
   return (
-    <Field label="인증 템플릿" hint={picked ? `${summary(picked)}. 템플릿을 고치면 이 호스트에도 반영됩니다.` : auths.length ? undefined : '왼쪽 "인증 템플릿" 메뉴에 등록해 두면 여기서 고를 수 있습니다.'}>
+    <Field label="로그인 정보" hint={picked ? `${summary(picked)}. 로그인 정보를 고치면 이 호스트에도 반영됩니다.` : auths.length ? undefined : '왼쪽 "로그인 정보" 메뉴에 등록해 두면 여기서 고를 수 있습니다.'}>
       <select value={picked ? value : ''} disabled={!auths.length} onChange={(e) => onChange(e.target.value)}>
         <option value="">사용 안 함 (직접 입력)</option>
         {auths.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
@@ -68,12 +68,12 @@ export function AuthsView() {
     <>
       <main className="page">
         <div className="toolbar">
-          <h1>인증 템플릿</h1><span className="grow" />
-          <button className="primary" onClick={() => setEditing('new')}><Plus size={15} /> 템플릿 추가</button>
+          <h1>로그인 정보</h1><span className="grow" />
+          <button className="primary" onClick={() => setEditing('new')}><Plus size={15} /> 로그인 정보 추가</button>
         </div>
         {!auths.length && (
           <div className="empty">
-            <h2>인증 템플릿이 없습니다</h2>
+            <h2>로그인 정보가 없습니다</h2>
             <p>자주 쓰는 사용자 이름과 비밀번호, 개인 키를 등록해 두고 호스트를 추가할 때 고를 수 있습니다.</p>
           </div>
         )}
@@ -118,15 +118,15 @@ function AuthForm({ template, users, onClose }: { template?: AuthTemplateView; u
   }
   const remove = async (): Promise<void> => {
     const effect = users ? `연결된 호스트 ${users}개에는 지금의 인증 정보가 그대로 남아 계속 접속할 수 있습니다.` : '저장된 인증 정보가 지워지며 되돌릴 수 없습니다.'
-    if (!(await confirm(`"${template!.name}" 템플릿을 삭제할까요?`, effect, '삭제'))) return
-    if (!(await attempt(api.authDelete(template!.id), '템플릿을 삭제했습니다.'))) return
+    if (!(await confirm(`"${template!.name}" 로그인 정보를 삭제할까요?`, effect, '삭제'))) return
+    if (!(await attempt(api.authDelete(template!.id), '로그인 정보를 삭제했습니다.'))) return
     await reloadHosts()
     onClose()
   }
   return (
-    <Drawer title={template ? '템플릿 편집' : '템플릿 추가'} subject={template && <b>{template.name}</b>} onClose={onClose}>
+    <Drawer title={template ? '로그인 정보 편집' : '로그인 정보 추가'} subject={template && <b>{template.name}</b>} onClose={onClose}>
       <form className="drawer-body" onSubmit={(e) => (e.preventDefault(), void save())}>
-        <Field label="템플릿 이름"><input autoFocus={!template} placeholder="예: 운영 서버 공용 키" value={name} onChange={(e) => setName(e.target.value)} /></Field>
+        <Field label="이름"><input autoFocus={!template} placeholder="예: 운영 서버 공용 키" value={name} onChange={(e) => setName(e.target.value)} /></Field>
         <Field label="사용자 이름" hint="비워 두면 호스트마다 정한 사용자 이름을 씁니다."><input spellCheck={false} value={username} onChange={(e) => setUsername(e.target.value)} /></Field>
         <AuthFields value={f} stored={template} onChange={(patch) => setF({ ...f, ...patch })} />
         {!!users && <p className="muted">저장하면 연결된 호스트 {users}개에 반영됩니다. 이미 열린 연결은 끊기지 않습니다.</p>}

@@ -47,14 +47,17 @@ try {
     await page.waitForTimeout(200)
     assert.equal(await button('실행 취소').isDisabled(), true)
   })
-  await check('다른 화면에서 누른 Delete가 숨은 토폴로지를 지우지 않는다', async () => {
+  await check('다른 화면에서 누른 Delete가 토폴로지를 지우지 않는다', async () => {
     await nodes.first().click()
     await button('SFTP').click()
     await pane('내 컴퓨터').getByText('local.txt').click()
     await page.keyboard.press('Delete')
     await page.waitForTimeout(500)
-    assert.equal(await nodes.count(), 2)
     assert.equal(saved().length, 2)
+    await button('토폴로지').click()
+    await nodes.first().waitFor()
+    assert.equal(await nodes.count(), 2)
+    await button('SFTP').click()
   })
   await check('늦게 도착한 폴더 목록이 최신 목록을 덮지 않는다', async () => {
     await app.evaluate(({ ipcMain }, slow) => {
@@ -102,7 +105,7 @@ try {
     assert.equal(code, 0)
   })
   await check('편집 직후 앱을 끝내도 저장된다', async () => {
-    await button('홈').click()
+    await button('토폴로지').click()
     await nodes.first().click()
     await page.keyboard.press('Delete')
     await app.evaluate(({ app }) => app.quit()).catch(() => {})

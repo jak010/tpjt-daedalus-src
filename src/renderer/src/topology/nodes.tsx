@@ -5,7 +5,7 @@ import { createContext, useContext } from 'react'
 import { useApp } from '../store'
 import { colorHex, memoStyle } from '../colors'
 import { StatusDot } from '../ui'
-import { wrapsAddress } from './graph'
+import { memoLines } from './graph'
 
 /** 목록에서 캔버스로 끌어올 때 주고받는 데이터 */
 export const DRAG_MIME = 'application/x-daedalus-node'
@@ -34,20 +34,17 @@ const tint = (color?: Color): React.CSSProperties => ({ '--c': color ? colorHex(
 
 export function HostNode({ data, selected }: NodeProps<Node<HostNodeDoc['data'], 'host'>>) {
   const host = useApp((s) => s.hosts.find((h) => h.id === data.hostId))
-  // 가장 넓은 카드에도 넘치는 주소는 두 줄을 쓰므로 메모는 아이콘만 둔다.
-  const room = !!host?.memo && !wrapsAddress(host)
   return (
     <div className={`node host-node${selected ? ' selected' : ''}${host ? '' : ' missing'}`} style={tint(data.color)} title={host ? [`${host.username}@${host.address}`, osOf(host), host.memo, '더블클릭하면 접속합니다'].filter(Boolean).join('\n') : undefined}>
       {host ? <Server size={18} /> : <ServerOff size={18} />}
       <div className="node-text">
         <div className="node-name">
           <b className="ellipsis">{host?.label ?? data.label}</b>
-          {host?.memo && !room && <StickyNote size={12} className="node-memo-mark" style={memoStyle(host.memoColor)} aria-label="메모 있음" />}
           {host && <StatusDot hostId={host.id} />}
         </div>
-        {/* 카드 폭은 주소에 맞춘다(fitHosts). 그래도 안 들어가면 @ 뒤에서 줄을 바꿔 주소가 잘리지 않게 한다. */}
+        {/* 카드 폭은 주소에, 높이는 메모에 맞춘다(fitHosts). 그래도 안 들어가면 @ 뒤에서 줄을 바꿔 주소가 잘리지 않게 한다. */}
         <code>{host ? <>{host.username}@<wbr />{host.address}</> : '삭제된 호스트'}</code>
-        {room && <span className="node-memo ellipsis" style={memoStyle(host!.memoColor)}>{host!.memo}</span>}
+        {host?.memo?.trim() && <span className="node-memo" style={{ ...memoStyle(host.memoColor), WebkitLineClamp: memoLines(host) }}>{host.memo.trim()}</span>}
       </div>
       <Handles />
     </div>

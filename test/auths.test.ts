@@ -70,7 +70,7 @@ test('잘못된 입력을 거절한다', () => {
   expect(() => template(s)).toThrow('이미 있습니다')
   expect(() => template(s, { name: ' ' })).toThrow('이름')
   expect(() => template(s, { name: 'k', auth: 'key' })).toThrow('개인 키')
-  expect(() => s.saveHost(input({ authId: '없음' }))).toThrow('인증 템플릿')
+  expect(() => s.saveHost(input({ authId: '없음' }))).toThrow('로그인 정보')
 })
 
 test('내보낸 템플릿을 새 환경에서 가져오고, 비밀번호는 담지 않는다', () => {

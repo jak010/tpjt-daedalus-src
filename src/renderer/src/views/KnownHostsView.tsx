@@ -9,7 +9,7 @@ export function KnownHostsView() {
   }
   return (
     <main className="page">
-      <div className="toolbar"><h1>알려진 호스트</h1></div>
+      <div className="toolbar"><h1>신뢰한 서버</h1></div>
       {!list.length && <div className="empty"><h2>신뢰한 서버가 없습니다</h2><p>서버에 처음 접속하면서 확인한 키가 여기에 쌓입니다.</p></div>}
       <ul className="rows">
         {list.map((k) => (
