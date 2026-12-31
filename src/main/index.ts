@@ -1,14 +1,16 @@
-import { writeFile } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import { readFile, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, Menu, safeStorage, shell } from 'electron'
 import { METHODS, type Invokes } from '../shared/api'
 import type { AppEvent, KnownHost } from '../shared/types'
 import { Forwards } from './forwards'
 import { HealthChecker } from './health'
 import { Prompts } from './prompts'
+import { readSetup, writeSetup, type Setup } from './setup'
 import { listLocal, Sftp } from './sftp'
-import { Connections, friendlyError } from './ssh'
+import { Connections, expandHome, friendlyError } from './ssh'
 import { importConfig, scanConfig } from './sshconfig'
 import { importFromOldName, Store } from './store'
 import { Terminals } from './terminals'
@@ -104,6 +106,7 @@ void app.whenReady().then(() => {
       via: viaHostId ? (store.hosts().find((h) => h.id === viaHostId)?.label ?? '삭제된 호스트') : undefined
     }))
 
+  let picked: Setup | null = null
   const handlers: Invokes = {
     bootstrap: async () => ({
       hosts: store.hosts(),
@@ -123,6 +126,7 @@ void app.whenReady().then(() => {
       conns.invalidate(host.id)
       return host
     },
+    hostMemo: async (id, memo) => store.setMemo(id, memo),
     hostDelete: async (id) => {
       forwards.stopForHost(id)
       store.deleteHost(id)
@@ -144,6 +148,43 @@ void app.whenReady().then(() => {
         properties: ['openFile', 'showHiddenFiles']
       })
       return result.filePaths[0] ?? null
+    },
+    setupExport: async () => {
+      const { canceled, filePath } = await dialog.showSaveDialog(window!, {
+        title: '설정 내보내기',
+        defaultPath: join(app.getPath('downloads'), `daedalus-${new Date().toLocaleDateString('sv')}.json`),
+        filters: [{ name: 'JSON', extensions: ['json'] }]
+      })
+      if (canceled || !filePath) return null
+      // 비밀번호는 없지만 서버 주소와 계정이 들어 있으므로 본인만 읽게 한다.
+      await writeFile(filePath, writeSetup(store.setup()), { mode: 0o600 })
+      return filePath
+    },
+    setupPick: async () => {
+      picked = null
+      const { filePaths: [file] } = await dialog.showOpenDialog(window!, { title: '설정 가져오기', filters: [{ name: 'JSON', extensions: ['json'] }], properties: ['openFile'] })
+      if (!file) return null
+      if ((await stat(file)).size > 20 * 1024 * 1024) throw new Error('파일이 너무 큽니다.')
+      const setup = readSetup(await readFile(file, 'utf8'))
+      const { next, counts } = store.planSetup(setup)
+      picked = setup
+      const same = new Set(setup.hosts.map((h) => `${h.label}\0${h.address}\0${h.port}\0${h.username}`))
+      const affected = next.hosts.filter((h) => same.has(`${h.label}\0${h.address}\0${h.port}\0${h.username}`))
+      return {
+        file: basename(file),
+        counts,
+        needPassword: affected.filter((h) => h.auth === 'password' && !next.secrets[h.id]?.password).map((h) => h.label),
+        missingKey: affected.filter((h) => h.auth === 'key' && !existsSync(expandHome(h.keyPath ?? ''))).map((h) => h.label)
+      }
+    },
+    setupApply: async () => {
+      if (!picked) throw new Error('적용할 파일을 다시 선택하세요.')
+      const setup = picked
+      const rules = new Map(store.forwards().map((f) => [f.id, JSON.stringify(f)]))
+      const changed = store.applySetup(setup)
+      picked = null
+      for (const id of changed) conns.invalidate(id)
+      for (const f of store.forwards()) if (rules.has(f.id) && (rules.get(f.id) !== JSON.stringify(f) || changed.includes(f.hostId))) forwards.restart(f.id)
     },
     topologySave: async (topology) => store.saveTopology(topology),
     topologyDelete: async (id) => store.deleteTopology(id),

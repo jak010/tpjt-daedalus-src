@@ -1,13 +1,13 @@
-import { ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Network, Pencil, Plus, Search } from 'lucide-react'
+import { ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Network, Pencil, Plus, Search, StickyNote } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { osOf, type HostGroup, type HostView } from '../../../shared/types'
 import { colorHex, ColorPicker, customColors } from '../colors'
 import { api, attempt, confirm, openTerminal, reloadHosts, useApp, usePick } from '../store'
 import { GroupTopologyDialog } from '../topology/GroupTopologyDialog'
 import { Drawer, Field, Popover, StatusDot, StatusText } from '../ui'
-import { byArea } from '../topology/graph'
+import { groupAreas } from '../topology/graph'
 import { TopologyPreview } from '../topology/Preview'
-import { AreaBox, HostActions, HostForm } from './HostsView'
+import { AreaBox, HostActions, hostAddress, HostForm, holdHost } from './HostsView'
 
 /** 펼쳐 둔 그룹은 앱을 다시 켜도 유지한다. */
 function loadOpen(): Set<string> {
@@ -21,6 +21,7 @@ function loadOpen(): Set<string> {
 export function GroupsView() {
   const { groups, hosts, topologies } = usePick('groups', 'hosts', 'topologies')
   const [editing, setEditing] = useState<{ group?: HostGroup } | { host: HostView } | null>(null)
+  const editingId = editing && 'host' in editing ? editing.host.id : undefined
   const [drawing, setDrawing] = useState<string | null>(null)
   const [open, setOpen] = useState(loadOpen)
   useEffect(() => localStorage.setItem('openGroups', JSON.stringify([...open])), [open])
@@ -85,18 +86,19 @@ export function GroupsView() {
                   </div>
                 )}
                 <div id={`members-${g.id}`} className="members" hidden={!isOpen}>
-                  {byArea(members, linked).map(({ area, hosts: some }) => (
+                  {groupAreas(members, members, topologies, g.id).map(({ area, hosts: some }) => (
                     <AreaBox key={area?.id ?? ''} area={area}>
                       <ul>
                         {some.map((h) => (
-                          <li key={h.id} onDoubleClick={() => openTerminal(h.id)}>
+                          <li key={h.id} data-host-id={h.id} aria-current={h.id === editingId || undefined} onDoubleClick={() => openTerminal(h.id)}>
                             <StatusDot hostId={h.id} />
-                            <span className="ellipsis name">{h.label}</span>
-                            <code className="ellipsis grow">{h.username}@{h.address}{h.port !== 22 && `:${h.port}`}</code>
+                            <span className="ellipsis name" title={h.label}>{h.label}</span>
+                            <code className="ellipsis grow" title={hostAddress(h)}>{hostAddress(h)}</code>
                             <StatusText hostId={h.id} />
-                            {osOf(h) && <span className="os ellipsis">{osOf(h)}</span>}
+                            {osOf(h) && <span className="os ellipsis" title={osOf(h)}>{osOf(h)}</span>}
+                            {h.memo && <span className="memo-mark" role="img" aria-label={`메모: ${h.memo}`} title={h.memo}><StickyNote size={14} /></span>}
                             {h.jumpHostId && <span className="tag via">{label(h.jumpHostId)} 경유</span>}
-                            <HostActions host={h} onEdit={() => setEditing({ host: h })} />
+                            <HostActions host={h} editing={h.id === editingId} onEdit={() => holdHost(h.id, () => setEditing(h.id === editingId ? null : { host: h }))} />
                           </li>
                         ))}
                       </ul>
@@ -110,7 +112,7 @@ export function GroupsView() {
         </div>
       </main>
       {editing && ('host' in editing
-        ? <HostForm key={editing.host.id} host={editing.host} onClose={() => setEditing(null)} />
+        ? <HostForm key={editing.host.id} host={editing.host} onClose={() => holdHost(editingId, () => setEditing(null))} />
         : <GroupForm key={editing.group?.id ?? 'new'} group={editing.group} onClose={() => setEditing(null)} />)}
       {drawing && <GroupTopologyDialog initial={[drawing]} onClose={() => setDrawing(null)} />}
     </>

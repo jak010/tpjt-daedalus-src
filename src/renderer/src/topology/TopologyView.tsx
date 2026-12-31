@@ -107,7 +107,7 @@ function Palette({ onInsert }: { onInsert(item: DragItem): void }) {
     <li key={h.id} draggable onDragStart={drag({ kind: 'host', id: h.id })} data-host={h.label}>
       <GripVertical size={13} className="grip" /><StatusDot hostId={h.id} />
       <span className="ellipsis grow" title={`${h.username}@${h.address}`}>{h.label}</span>
-      <button className="icon" aria-label={`${h.label} 캔버스에 추가`} title="캔버스에 추가" onClick={() => onInsert({ kind: 'host', id: h.id })}><Plus size={13} /></button>
+      <button className="icon" aria-label={`${h.label} 캔버스에 추가`} title="캔버스에 추가 (상자를 골라 두면 그 안에 넣습니다)" onClick={() => onInsert({ kind: 'host', id: h.id })}><Plus size={13} /></button>
     </li>
   )
   return (

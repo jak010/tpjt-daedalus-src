@@ -1,6 +1,6 @@
 import type {
   AppEvent, ConfigCandidate, ConnState, Forward, ForwardInput, ForwardStatus, HostGroup, HostGroupInput, HostInput, HostView,
-  KnownHost, Listing, PromptReply, Topology
+  KnownHost, Listing, PromptReply, SetupPreview, Topology
 } from './types'
 
 export interface Bootstrap {
@@ -21,6 +21,8 @@ export interface Invokes {
   bootstrap(): Promise<Bootstrap>
   hostsList(): Promise<HostView[]>
   hostSave(input: HostInput): Promise<HostView>
+  /** 메모만 바꾼다. 맺어 둔 연결은 그대로 쓴다. */
+  hostMemo(id: string, memo: string): Promise<void>
   hostDelete(id: string): Promise<void>
   groupsList(): Promise<HostGroup[]>
   groupSave(input: HostGroupInput): Promise<HostGroup>
@@ -29,6 +31,12 @@ export interface Invokes {
   configScan(): Promise<ConfigCandidate[]>
   configImport(aliases: string[]): Promise<number>
   pickKeyFile(): Promise<string | null>
+  /** 호스트, 그룹, 토폴로지, 포워딩 규칙을 JSON 파일로 저장한다. 취소하면 null */
+  setupExport(): Promise<string | null>
+  /** 설정 파일을 골라 무엇이 바뀌는지 돌려준다. 아직 적용하지 않는다. 취소하면 null */
+  setupPick(): Promise<SetupPreview | null>
+  /** 마지막으로 고른 설정 파일을 적용한다. */
+  setupApply(): Promise<void>
   topologySave(topology: Topology): Promise<void>
   topologyDelete(id: string): Promise<void>
   /** 호스트의 SSH 포트가 응답하는지 확인한다. 결과는 health 이벤트로 온다. ids가 없으면 전부 */
@@ -62,7 +70,7 @@ export interface Invokes {
 }
 
 export const METHODS: (keyof Invokes)[] = [
-  'bootstrap', 'hostsList', 'hostSave', 'hostDelete', 'hostTest', 'groupsList', 'groupSave', 'groupDelete', 'configScan', 'configImport', 'pickKeyFile',
+  'bootstrap', 'hostsList', 'hostSave', 'hostMemo', 'hostDelete', 'hostTest', 'groupsList', 'groupSave', 'groupDelete', 'configScan', 'configImport', 'pickKeyFile', 'setupExport', 'setupPick', 'setupApply',
   'topologySave', 'topologyDelete', 'imageSave', 'zoomSet', 'healthCheck', 'knownHostsList', 'knownHostDelete',
   'termOpen', 'termWrite', 'termResize', 'termAck', 'termClose', 'promptReply', 'localList',
   'sftpOpen', 'sftpClose', 'sftpList', 'sftpMkdir', 'sftpRename', 'sftpDelete', 'sftpUpload', 'sftpDownload',

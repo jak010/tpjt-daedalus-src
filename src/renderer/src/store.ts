@@ -4,6 +4,7 @@ import type { Api } from '../../shared/api'
 import type {
   AppEvent, ConnState, Health, Forward, ForwardStatus, HostGroup, HostView, KnownHost, Prompt, Topology, Transfer
 } from '../../shared/types'
+import { paneIds, removePane, setRatio, splitPane, type Layout, type Split } from './layout'
 
 declare global {
   interface Window {
@@ -12,7 +13,8 @@ declare global {
 }
 export const api = window.api
 
-export interface TermTab {
+/** 터미널 하나. 탭을 나누면 한 탭에 여러 개가 들어간다. */
+export interface TermPane {
   id: string
   hostId: string
   title: string
@@ -20,6 +22,12 @@ export interface TermTab {
   session: string
   state: 'connecting' | 'open' | 'closed'
   error?: string
+}
+export interface TermTab {
+  id: string
+  layout: Layout
+  /** 입력을 받는 화면 */
+  focus: string
 }
 export type View = 'hosts' | 'groups' | 'topology' | 'forwards' | 'known'
 
@@ -50,6 +58,7 @@ interface State {
   view: View
   topologyId: string | null
   tabs: TermTab[]
+  panes: TermPane[]
   switcher: boolean
   health: Record<string, Health>
   /** 호스트 상태를 주기적으로 확인할지 */
@@ -66,7 +75,7 @@ interface State {
 export const useApp = create<State>(() => ({
   hosts: [], groups: [], topologies: [], forwards: [], forwardStatus: {}, knownHosts: [], connections: {}, transfers: [], prompts: [],
   canStoreSecrets: true, mac: true,
-  active: 'home', view: 'hosts', topologyId: null, tabs: [], switcher: false, health: {}, healthOn: localStorage.getItem('health') !== 'off', healthBusy: false, zoom: 1, sftpRequest: null, dialog: null, toast: null
+  active: 'home', view: 'hosts', topologyId: null, tabs: [], panes: [], switcher: false, health: {}, healthOn: localStorage.getItem('health') !== 'off', healthBusy: false, zoom: 1, sftpRequest: null, dialog: null, toast: null
 }))
 /** 필요한 값만 구독한다. 전송 진행률 같은 잦은 변경에 상관없는 화면이 다시 그려지지 않게 한다. */
 export const usePick = <K extends keyof State>(...keys: K[]): Pick<State, K> =>
@@ -156,7 +165,7 @@ function handle(e: AppEvent): void {
     case 'prompt': return set((s) => ({ prompts: [...s.prompts, e.prompt] }))
     case 'prompt:cancel': return set((s) => ({ prompts: s.prompts.filter((p) => p.id !== e.id) }))
     case 'term:exit':
-      return set((s) => ({ tabs: s.tabs.map((t) => (t.session === e.id ? { ...t, state: 'closed', error: e.error } : t)) }))
+      return set((s) => ({ panes: s.panes.map((p) => (p.session === e.id ? { ...p, state: 'closed', error: e.error } : p)) }))
     case 'transfer':
       return set((s) => ({
         transfers: s.transfers.some((t) => t.id === e.transfer.id)
@@ -169,6 +178,12 @@ function handle(e: AppEvent): void {
 export const reloadHosts = async (): Promise<void> => {
   const [hosts, groups] = await Promise.all([api.hostsList(), api.groupsList()])
   set({ hosts, groups })
+}
+
+/** 설정 파일을 적용한 뒤 저장된 데이터를 모두 다시 읽는다. */
+export const reloadSetup = async (): Promise<void> => {
+  const { hosts, groups, topologies, forwards } = await api.bootstrap()
+  set((s) => ({ hosts, groups, topologies, forwards, topologyId: topologies.some((t) => t.id === s.topologyId) ? s.topologyId : (topologies[0]?.id ?? null) }))
 }
 
 let toastKey = 0
@@ -197,33 +212,87 @@ export const askText = (title: string, label: string, value: string, action: str
   ask({ title, confirm: action, input: { label, value } })
 
 // --- terminal tabs ---
-export function openTerminal(hostId: string): void {
+/** 새 탭으로 열거나, 보고 있는 터미널을 나눠 그 옆이나 아래에 연다. */
+export type Where = 'tab' | Split['dir']
+const MIN_PANE = { row: 200, col: 120 }
+
+export function openTerminal(hostId: string, where: Where = 'tab'): void {
   const host = get().hosts.find((h) => h.id === hostId)
   if (!host) return toast('삭제된 호스트입니다.', true)
   const id = crypto.randomUUID()
-  set((s) => ({
-    tabs: [...s.tabs, { id, hostId, title: host.label, session: crypto.randomUUID(), state: 'connecting' }],
-    active: id,
-    switcher: false
-  }))
+  const pane: TermPane = { id, hostId, title: host.label, session: crypto.randomUUID(), state: 'connecting' }
+  const tab = where === 'tab' ? undefined : activeTab()
+  if (!tab || where === 'tab') {
+    const tabId = crypto.randomUUID()
+    set((s) => ({ panes: [...s.panes, pane], tabs: [...s.tabs, { id: tabId, layout: id, focus: id }], active: tabId, switcher: false }))
+    return
+  }
+  const box = document.querySelector(`[data-pane="${tab.focus}"]`)
+  if (box && (where === 'row' ? box.clientWidth : box.clientHeight) / 2 < MIN_PANE[where]) return toast('화면이 좁아 더 나눌 수 없습니다.', true)
+  set((s) => ({ panes: [...s.panes, pane], switcher: false }))
+  patchTab(tab.id, (t) => ({ layout: splitPane(t.layout, t.focus, where, id, crypto.randomUUID()), focus: id }))
 }
+export const activeTab = (): TermTab | undefined => get().tabs.find((t) => t.id === get().active)
+const patchTab = (id: string, change: (tab: TermTab) => Partial<TermTab>): void =>
+  set((s) => ({ tabs: s.tabs.map((t) => (t.id === id ? { ...t, ...change(t) } : t)) }))
+
+/** 보고 있는 화면과 같은 호스트로 나눈다. 연결을 함께 쓰므로 다시 로그인하지 않는다. */
+export function splitActive(dir: Split['dir']): void {
+  const pane = get().panes.find((p) => p.id === activeTab()?.focus)
+  if (pane) openTerminal(pane.hostId, dir)
+}
+export function focusPane(tabId: string, paneId: string): void {
+  if (get().tabs.find((t) => t.id === tabId)?.focus !== paneId) patchTab(tabId, () => ({ focus: paneId }))
+}
+export function stepPane(step: 1 | -1): void {
+  const tab = activeTab()
+  if (!tab) return
+  const ids = paneIds(tab.layout)
+  focusPane(tab.id, ids[(ids.indexOf(tab.focus) + step + ids.length) % ids.length])
+}
+export const resizeSplit = (tabId: string, splitId: string, ratio: number): void =>
+  patchTab(tabId, (t) => ({ layout: setRatio(t.layout, splitId, ratio) }))
+
 export const openSftp = (hostId: string): void => set({ active: 'sftp', sftpRequest: hostId })
-export function reconnect(tabId: string): void {
+export function reconnect(paneId: string): void {
   set((s) => ({
-    tabs: s.tabs.map((t) => (t.id === tabId ? { ...t, session: crypto.randomUUID(), state: 'connecting', error: undefined } : t))
+    panes: s.panes.map((p) => (p.id === paneId ? { ...p, session: crypto.randomUUID(), state: 'connecting', error: undefined } : p))
   }))
 }
-export function setTab(session: string, patch: Partial<TermTab>): void {
-  set((s) => ({ tabs: s.tabs.map((t) => (t.session === session ? { ...t, ...patch } : t)) }))
+export function setPane(session: string, patch: Partial<TermPane>): void {
+  set((s) => ({ panes: s.panes.map((p) => (p.session === session ? { ...p, ...patch } : p)) }))
+}
+export async function closePane(id: string): Promise<void> {
+  const pane = get().panes.find((p) => p.id === id)
+  if (!pane) return
+  if (pane.state === 'open' && !(await confirm(`"${pane.title}" 터미널을 닫을까요?`, '실행 중인 작업이 종료됩니다.', '닫기'))) return
+  drop([id])
 }
 export async function closeTab(id: string): Promise<void> {
   const tab = get().tabs.find((t) => t.id === id)
   if (!tab) return
-  if (tab.state === 'open' && !(await confirm(`"${tab.title}" 터미널을 닫을까요?`, '실행 중인 작업이 종료됩니다.', '닫기'))) return
+  const ids = paneIds(tab.layout)
+  if (ids.length === 1) return closePane(ids[0])
+  const open = get().panes.filter((p) => ids.includes(p.id) && p.state === 'open').length
+  if (open && !(await confirm(`나눠 연 터미널 ${ids.length}개를 모두 닫을까요?`, '실행 중인 작업이 종료됩니다.', '모두 닫기'))) return
+  drop(ids)
+}
+function drop(ids: string[]): void {
   set((s) => {
-    const i = s.tabs.findIndex((t) => t.id === id)
-    const tabs = s.tabs.filter((t) => t.id !== id)
-    return { tabs, active: s.active === id ? (tabs[Math.min(i, tabs.length - 1)]?.id ?? 'home') : s.active }
+    let active = s.active
+    const tabs = s.tabs.flatMap((t, i) => {
+      let layout: Layout | null = t.layout
+      for (const id of ids) layout = layout && removePane(layout, id)
+      if (layout) {
+        if (!ids.includes(t.focus)) return [{ ...t, layout }]
+        // 닫은 화면 다음 자리의 화면으로 옮겨 간다.
+        const left = paneIds(layout)
+        return [{ ...t, layout, focus: left[Math.min(paneIds(t.layout).indexOf(t.focus), left.length - 1)] }]
+      }
+      if (active === t.id) active = (s.tabs[i + 1] ?? s.tabs[i - 1])?.id ?? 'home'
+      return []
+    })
+    return { tabs, active, panes: s.panes.filter((p) => !ids.includes(p.id)) }
   })
 }
 

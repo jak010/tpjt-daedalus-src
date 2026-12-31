@@ -1,8 +1,8 @@
 import { FitAddon } from '@xterm/addon-fit'
 import { Terminal } from '@xterm/xterm'
-import { RotateCw } from 'lucide-react'
+import { RotateCw, X } from 'lucide-react'
 import { useEffect, useRef } from 'react'
-import { api, closeTab, onEvent, reconnect, setTab, useApp, type TermTab } from '../store'
+import { activeTab, api, closePane, onEvent, reconnect, setPane, useApp, type TermPane } from '../store'
 
 const THEME = {
   background: '#0c0f14', foreground: '#dde2ec', cursor: '#eaa83f', cursorAccent: '#0c0f14', selectionBackground: '#3a4a6b',
@@ -10,10 +10,10 @@ const THEME = {
   brightBlack: '#66718a', brightRed: '#ff8d8d', brightGreen: '#82e0ae', brightYellow: '#ffc76b', brightBlue: '#94bdff', brightMagenta: '#cbb0ff', brightCyan: '#86dfe7', brightWhite: '#ffffff'
 }
 
-export function TerminalView({ tab, visible }: { tab: TermTab; visible: boolean }) {
+export function TerminalView({ pane, focused, split }: { pane: TermPane; /** 화면에 보이며 입력을 받는지 */ focused: boolean; /** 한 탭에 여러 개가 있는지 */ split: boolean }) {
   const box = useRef<HTMLDivElement>(null)
   const term = useRef<Terminal>(null)
-  const { session, hostId } = tab
+  const { session, hostId } = pane
 
   useEffect(() => {
     const t = new Terminal({
@@ -29,7 +29,7 @@ export function TerminalView({ tab, visible }: { tab: TermTab; visible: boolean 
       t.attachCustomKeyEventHandler((e) => {
         if (e.type !== 'keydown' || !e.ctrlKey || !e.shiftKey) return true
         if (e.code === 'KeyC') void navigator.clipboard.writeText(t.getSelection())
-        else return !['KeyV', 'KeyT', 'KeyK', 'KeyW'].includes(e.code) // 붙여넣기와 탭 단축키는 브라우저 이벤트에 맡긴다.
+        else return !['KeyV', 'KeyT', 'KeyK', 'KeyW', 'KeyD', 'KeyE', 'BracketLeft', 'BracketRight'].includes(e.code) // 붙여넣기와 탭 단축키는 브라우저 이벤트에 맡긴다.
         e.preventDefault()
         return false
       })
@@ -44,8 +44,11 @@ export function TerminalView({ tab, visible }: { tab: TermTab; visible: boolean 
     observer.observe(box.current!)
 
     api.termOpen(session, hostId, t.cols, t.rows).then(
-      () => (setTab(session, { state: 'open' }), t.focus()),
-      (err: Error) => setTab(session, { state: 'closed', error: err.message })
+      () => {
+        setPane(session, { state: 'open' })
+        if (activeTab()?.focus === pane.id && !document.querySelector('dialog[open]')) t.focus() // 그사이 다른 화면을 쓰고 있으면 빼앗지 않는다.
+      },
+      (err: Error) => setPane(session, { state: 'closed', error: err.message })
     )
     return () => {
       off()
@@ -56,18 +59,25 @@ export function TerminalView({ tab, visible }: { tab: TermTab; visible: boolean 
   }, [session, hostId])
 
   useEffect(() => {
-    if (visible) term.current?.focus()
-  }, [visible])
+    if (focused) term.current?.focus()
+  }, [focused])
 
   return (
     <div className="terminal">
+      {split && (
+        <header className={focused ? 'pane-head on' : 'pane-head'}>
+          <span className={`dot ${pane.state === 'open' ? 'connected' : pane.state === 'connecting' ? 'connecting' : 'idle'}`} />
+          <span className="ellipsis grow">{pane.title}</span>
+          <button className="icon" aria-label={`${pane.title} 화면 닫기`} title="이 화면 닫기" onClick={() => void closePane(pane.id)}><X size={12} /></button>
+        </header>
+      )}
       <div ref={box} className="xterm-box" />
-      {tab.state === 'connecting' && <div className="term-banner"><span className="dot connecting" /> {tab.title}에 연결하는 중…<button onClick={() => void closeTab(tab.id)}>취소</button></div>}
-      {tab.state === 'closed' && (
+      {pane.state === 'connecting' && <div className="term-banner"><span className="dot connecting" /> {pane.title}에 연결하는 중…<button onClick={() => void closePane(pane.id)}>취소</button></div>}
+      {pane.state === 'closed' && (
         <div className="term-banner" role="status">
-          <span className={tab.error ? 'error-text' : ''}>{tab.error ?? '세션이 종료되었습니다.'}</span>
-          <button className="primary" onClick={() => reconnect(tab.id)}><RotateCw size={14} /> 다시 연결</button>
-          <button onClick={() => void closeTab(tab.id)}>탭 닫기</button>
+          <span className={pane.error ? 'error-text' : ''}>{pane.error ?? '세션이 종료되었습니다.'}</span>
+          <button className="primary" onClick={() => reconnect(pane.id)}><RotateCw size={14} /> 다시 연결</button>
+          <button onClick={() => void closePane(pane.id)}>{split ? '화면 닫기' : '탭 닫기'}</button>
         </div>
       )}
     </div>

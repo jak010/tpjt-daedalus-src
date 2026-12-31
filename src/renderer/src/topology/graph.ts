@@ -7,9 +7,10 @@ type Point = { x: number; y: number }
 type Rect = Point & { width: number; height: number }
 
 export const HOST_SIZE = { width: 200, height: 60 }
-const PAD = 24
+// 격자(10, 20px)의 배수로 두어, 상자를 옮겨도 안의 호스트가 격자에서 어긋나지 않게 한다.
+const PAD = 20
 const HEADER = 40
-const GAP = 24
+const GAP = 20
 
 export const DEFAULT_EDGE: EdgeStyle = { label: '', line: 'solid', arrow: 'none', path: 'curve', color: 'slate' }
 
@@ -83,9 +84,53 @@ function withParent(nodes: FlowNode[], n: FlowNode, parentId: string | undefined
 
 const centerOf = (r: Rect): Point => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 })
 
+/** 중심이 상자 밖이어도 이만큼 걸치면 넣으려는 것으로 본다. */
+const JOIN = 0.3
+/** 놓으면 들어갈 상자. 원래 있던 상자는 중심이 벗어나면 꺼낸 것으로 본다. */
 export function dropTarget(nodes: FlowNode[], draggedIds: string[], id: string): string | undefined {
-  const n = nodes.find((x) => x.id === id)
-  return n && groupAt(nodes, centerOf(rectOf(nodes, n)), draggedIds)
+  const n = index(nodes).get(id)
+  if (!n) return undefined
+  const r = rectOf(nodes, n)
+  const inside = groupAt(nodes, centerOf(r), draggedIds)
+  if (inside || n.type === 'group') return inside
+  let best: { id: string; share: number } | undefined
+  for (const box of nodes) {
+    if (box.type !== 'group' || box.id === n.parentId || draggedIds.some((d) => isInside(nodes, box.id, d))) continue
+    const o = rectOf(nodes, box)
+    const w = Math.min(r.x + r.width, o.x + o.width) - Math.max(r.x, o.x)
+    const h = Math.min(r.y + r.height, o.y + o.height) - Math.max(r.y, o.y)
+    const share = w > 0 && h > 0 ? (w * h) / (r.width * r.height) : 0
+    // 겹친 상자는 바깥이 먼저 나오므로, 같은 넓이면 안쪽을 고른다.
+    if (share >= JOIN && share >= (best?.share ?? 0)) best = { id: box.id, share }
+  }
+  return best?.id
+}
+
+/** 고른 항목이 다 들어가도록 담고 있는 상자를 키운다. 다른 항목의 화면 위치는 그대로다. */
+export function growAround(nodes: FlowNode[], ids: string[]): FlowNode[] {
+  let next = nodes
+  for (const id of ids) {
+    let child = index(next).get(id)
+    while (child?.parentId) {
+      const box: FlowNode = index(next).get(child.parentId)!
+      const { width, height } = sizeOf(box)
+      const size = sizeOf(child)
+      const left = Math.max(0, PAD - child.position.x)
+      const top = Math.max(0, HEADER - child.position.y)
+      const grown: FlowNode = {
+        ...box,
+        position: { x: box.position.x - left, y: box.position.y - top },
+        width: Math.max(width, child.position.x + size.width + PAD) + left,
+        height: Math.max(height, child.position.y + size.height + PAD) + top
+      }
+      if (left || top || grown.width !== width || grown.height !== height) {
+        next = next.map((n) =>
+          n.id === box.id ? grown : n.parentId === box.id ? { ...n, position: { x: n.position.x + left, y: n.position.y + top } } : n)
+      }
+      child = index(next).get(box.id)
+    }
+  }
+  return next
 }
 
 /** 끌어다 놓은 노드들을 놓인 자리의 그룹에 넣거나, 그룹 밖이면 꺼낸다. */
@@ -140,6 +185,83 @@ export function ungroup(nodes: FlowNode[], groupId: string): FlowNode[] {
   )
 }
 
+/** 고른 항목의 왼쪽 위를 격자에 맞춘다. 상자를 옮기면 안의 항목도 함께 움직이고, 상자 크기는 격자에 맞게 키운다. */
+export function snapNodes(nodes: FlowNode[], ids: Set<string>, grid: number): FlowNode[] {
+  const placed = new Map<string, Point>()
+  const round = (v: number): number => Math.round(v / grid) * grid
+  const next = new Map<string, FlowNode>()
+  for (const n of sortByDepth(nodes)) {
+    const origin = (n.parentId && placed.get(n.parentId)) || { x: 0, y: 0 }
+    let at = { x: origin.x + n.position.x, y: origin.y + n.position.y }
+    if (ids.has(n.id)) {
+      at = { x: round(at.x), y: round(at.y) }
+      const { width, height } = sizeOf(n)
+      const size = n.type === 'group' ? { width: Math.ceil(width / grid) * grid, height: Math.ceil(height / grid) * grid } : {}
+      next.set(n.id, { ...n, ...size, position: { x: at.x - origin.x, y: at.y - origin.y } })
+    }
+    placed.set(n.id, at)
+  }
+  return nodes.map((n) => next.get(n.id) ?? n)
+}
+
+/** 항목과 이웃 사이의 빈 간격. 선은 (x, y)에서 시작해 가로나 세로로 size만큼 이어진다. */
+export interface Gap extends Point {
+  dir: 'row' | 'col'
+  size: number
+  /** 반대쪽 간격과 같다 */
+  even: boolean
+}
+const FAR = 600
+/** 상하좌우로 가장 가까운 이웃까지의 간격. 마주 보는 이웃만 센다. */
+export function gapsAround(nodes: FlowNode[], id: string): Gap[] {
+  const self = index(nodes).get(id)
+  if (!self) return []
+  const r = rectOf(nodes, self)
+  const [right, bottom] = [r.x + r.width, r.y + r.height]
+  const best: Partial<Record<'left' | 'right' | 'up' | 'down', Gap>> = {}
+  const offer = (side: keyof typeof best, gap: Gap): void => {
+    if (gap.size > 0 && gap.size <= FAR && gap.size < (best[side]?.size ?? Infinity)) best[side] = gap
+  }
+  for (const n of nodes) {
+    if (isInside(nodes, n.id, id) || isInside(nodes, id, n.id)) continue
+    const o = rectOf(nodes, n)
+    const [oRight, oBottom] = [o.x + o.width, o.y + o.height]
+    const [top, low] = [Math.max(r.y, o.y), Math.min(bottom, oBottom)]
+    if (top < low) {
+      offer('left', { dir: 'row', x: oRight, y: (top + low) / 2, size: r.x - oRight, even: false })
+      offer('right', { dir: 'row', x: right, y: (top + low) / 2, size: o.x - right, even: false })
+    }
+    const [from, to] = [Math.max(r.x, o.x), Math.min(right, oRight)]
+    if (from < to) {
+      offer('up', { dir: 'col', x: (from + to) / 2, y: oBottom, size: r.y - oBottom, even: false })
+      offer('down', { dir: 'col', x: (from + to) / 2, y: bottom, size: o.y - bottom, even: false })
+    }
+  }
+  const same = (a?: Gap, b?: Gap): boolean => !!a && !!b && Math.round(a.size) === Math.round(b.size)
+  const [h, v] = [same(best.left, best.right), same(best.up, best.down)]
+  return [best.left, best.right, best.up, best.down].flatMap((g) => (g ? [{ ...g, even: g.dir === 'row' ? h : v }] : []))
+}
+
+type HostFlowNode = Extract<FlowNode, { type: 'host' }>
+/**
+ * 상자에 실제로 묶인 호스트(안쪽 상자 포함)와, 상자 위에 보이지만 묶이지 않은 호스트.
+ * 묶을 때 고르지 않은 호스트가 사이에 끼어 있거나 상자를 키우면 둘이 달라진다.
+ */
+export function groupHosts(nodes: FlowNode[], groupId: string): { members: HostFlowNode[]; loose: HostFlowNode[] } {
+  const members: HostFlowNode[] = []
+  const loose: HostFlowNode[] = []
+  for (const n of nodes) {
+    if (n.type !== 'host') continue
+    if (isInside(nodes, n.id, groupId)) members.push(n)
+    else if (groupAt(nodes, centerOf(rectOf(nodes, n))) === groupId) loose.push(n)
+  }
+  return { members, loose }
+}
+/** 자리는 그대로 두고 상자에 넣는다. */
+export function adopt(nodes: FlowNode[], groupId: string, ids: string[]): FlowNode[] {
+  return sortByDepth(nodes.map((n) => (ids.includes(n.id) ? withParent(nodes, n, groupId) : n)))
+}
+
 const place = (nodes: FlowNode[], at: Point): { position: Point; parentId?: string } => {
   const parentId = groupAt(nodes, at)
   const origin = parentId ? absolute(nodes, parentId) : { x: 0, y: 0 }
@@ -156,6 +278,109 @@ export function addHost(nodes: FlowNode[], host: HostView, at: Point): FlowNode[
   const { position, parentId } = place(nodes, at)
   const node = hostNode(host, { x: position.x - HOST_SIZE.width / 2, y: position.y - HOST_SIZE.height / 2 }, parentId)
   return sortByDepth([...deselect(nodes), { ...node, selected: true }])
+}
+
+/** 상자의 빈자리에 호스트를 추가한다. 자리가 없으면 상자를 아래로 키운다. */
+export function addHostInto(nodes: FlowNode[], boxId: string, host: HostView): FlowNode[] {
+  if (!index(nodes).has(boxId)) return nodes
+  const node = { ...hostNode(host, freeSlot(nodes, boxId), boxId), selected: true }
+  return growAround(sortByDepth([...deselect(nodes), node]), [node.id])
+}
+
+const overlaps = (a: Rect, b: Rect): boolean => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
+const localRect = (n: FlowNode): Rect => ({ ...n.position, ...sizeOf(n) })
+/** 상자 안에서 다른 항목과 겹치지 않는 첫 자리 */
+function freeSlot(nodes: FlowNode[], boxId: string, exceptId?: string): Point {
+  const box = index(nodes).get(boxId)!
+  const taken = nodes.filter((n) => n.parentId === boxId && n.id !== exceptId).map(localRect)
+  const cols = Math.max(1, Math.floor((sizeOf(box).width - PAD * 2 + GAP) / (HOST_SIZE.width + GAP)))
+  for (let i = 0; ; i++) {
+    const at = { x: PAD + (i % cols) * (HOST_SIZE.width + GAP), y: HEADER + Math.floor(i / cols) * (HOST_SIZE.height + GAP) }
+    if (!taken.some((t) => overlaps({ ...at, ...HOST_SIZE }, t))) return at
+  }
+}
+/** 방금 상자에 들어온 항목을 정리한다. 다른 항목을 가리는 호스트는 빈자리로 옮기고, 상자를 알맞게 키운다. */
+export function settleIn(nodes: FlowNode[], ids: string[]): FlowNode[] {
+  const next = ids.reduce((acc, id) => {
+    const n = index(acc).get(id)
+    if (n?.type !== 'host' || !n.parentId) return acc
+    if (!acc.some((o) => o.id !== id && o.parentId === n.parentId && overlaps(localRect(o), localRect(n)))) return acc
+    const position = freeSlot(acc, n.parentId, id)
+    return acc.map((o) => (o.id === id ? { ...o, position } : o))
+  }, nodes)
+  return growAround(next, ids)
+}
+
+/** keep: 지금 놓인 줄을 따른다, row/col: 한 줄로, grid: 정사각형에 가깝게 */
+export type ArrangeShape = 'keep' | 'row' | 'col' | 'grid'
+/** auto는 지금 놓인 간격의 중간값을 쓴다. */
+export type ArrangeGap = 'auto' | number
+const CELL = 20
+const ceilTo = (v: number): number => Math.ceil(v / CELL) * CELL
+
+/** 높이가 비슷하거나, 조금 어긋났어도 나란히 놓인 항목끼리 한 줄로 보고 왼쪽부터 세운다. */
+function rowsOf(items: FlowNode[]): FlowNode[][] {
+  const middle = (n: FlowNode): number => n.position.y + sizeOf(n).height / 2
+  const rows: FlowNode[][] = []
+  for (const n of [...items].sort((a, b) => middle(a) - middle(b))) {
+    const row = rows.at(-1)
+    const bottom = row ? row[0].position.y + sizeOf(row[0]).height : 0
+    const beside = (o: FlowNode): boolean => n.position.x >= o.position.x + sizeOf(o).width || o.position.x >= n.position.x + sizeOf(n).width
+    if (row && (middle(n) < bottom || (n.position.y < bottom && row.every(beside)))) row.push(n)
+    else rows.push([n])
+  }
+  return rows.map((row) => row.sort((a, b) => a.position.x - b.position.x))
+}
+function middleGap(gaps: number[]): number | undefined {
+  const list = gaps.filter((g) => g > 0).sort((a, b) => a - b)
+  if (!list.length) return undefined
+  return Math.min(200, Math.max(GAP, Math.round(list[Math.floor((list.length - 1) / 2)] / CELL) * CELL))
+}
+
+function arrangeOne(nodes: FlowNode[], boxId: string, shape: ArrangeShape, gap: ArrangeGap): FlowNode[] {
+  const items = nodes.filter((n) => n.parentId === boxId)
+  if (!items.length) return nodes
+  const now = rowsOf(items)
+  const order = now.flat()
+  const cut = (cols: number): FlowNode[][] => Array.from({ length: Math.ceil(order.length / cols) }, (_, i) => order.slice(i * cols, (i + 1) * cols))
+  const rows = shape === 'keep' ? now : cut(shape === 'row' ? order.length : shape === 'col' ? 1 : Math.ceil(Math.sqrt(order.length)))
+
+  // 칸 크기를 격자의 배수로 맞춰, 크기가 다른 도형이 섞여도 줄이 맞게 한다.
+  const widthsOf = (list: FlowNode[][]): number[] => {
+    const widths: number[] = []
+    for (const row of list) row.forEach((n, c) => (widths[c] = Math.max(widths[c] ?? 0, ceilTo(sizeOf(n).width))))
+    return widths
+  }
+  // 칸 크기를 기준으로 재야 여러 번 정렬해도 간격이 커지지 않는다.
+  const spaces = (width: (n: FlowNode, c: number) => number): number[] =>
+    now.flatMap((row) => row.slice(1).map((n, c) => n.position.x - row[c].position.x - width(row[c], c)))
+  const cells = widthsOf(now)
+  const across = middleGap(spaces((_, c) => cells[c])) ?? middleGap(spaces((n) => sizeOf(n).width))
+  const down = middleGap(now.slice(1).map((row, i) =>
+    Math.min(...row.map((n) => n.position.y)) - Math.max(...now[i].map((n) => n.position.y + ceilTo(sizeOf(n).height)))))
+  const [gapX, gapY] = gap === 'auto' ? [across ?? down ?? GAP, down ?? across ?? GAP] : [gap, gap]
+
+  const widths = widthsOf(rows)
+  const at = new Map<string, Point>()
+  let y = HEADER
+  for (const row of rows) {
+    let x = PAD
+    row.forEach((n, c) => {
+      at.set(n.id, { x, y })
+      x += widths[c] + gapX
+    })
+    y += Math.max(...row.map((n) => ceilTo(sizeOf(n).height))) + gapY
+  }
+  const width = Math.max(160, PAD * 2 + widths.reduce((sum, w) => sum + w, 0) + gapX * (widths.length - 1))
+  return nodes.map((n) =>
+    n.id === boxId ? { ...n, width, height: Math.max(100, y - gapY + PAD) } : at.has(n.id) ? { ...n, position: at.get(n.id)! } : n)
+}
+
+/** 상자 안의 항목을 고른 간격으로 가지런히 놓고 상자 크기를 맞춘다. 안쪽 상자부터 정렬한다. */
+export function arrange(nodes: FlowNode[], boxIds: string[], shape: ArrangeShape = 'keep', gap: ArrangeGap = 'auto'): FlowNode[] {
+  const boxes = sortByDepth(nodes).filter((n) => n.type === 'group' && boxIds.some((id) => isInside(nodes, n.id, id))).reverse()
+  const next = boxes.reduce((acc, box) => arrangeOne(acc, box.id, shape, gap), nodes)
+  return growAround(next, boxIds)
 }
 
 /** 호스트 묶음을 격자로 배치한 그룹을 추가한다. */
@@ -288,7 +513,15 @@ export interface Area {
   color?: Color
 }
 /**
- * 연관 토폴로지에서 묶은 상자별로 호스트를 나눈다. 여러 겹이면 가장 안쪽 상자를 따르고,
+ * 그룹의 호스트를 나눌 때 볼 그림의 순서. 연관 그룹으로 지정한 그림을 먼저 따르고,
+ * 지정하지 않은 그림에서 묶은 것도 최근에 고친 순서로 반영한다.
+ */
+export const areaSources = (topologies: Topology[], groupId?: string): Topology[] => {
+  const linked = (t: Topology): boolean => !!groupId && !!t.groupIds?.includes(groupId)
+  return [...topologies.filter(linked), ...topologies.filter((t) => !linked(t)).sort((x, y) => y.updatedAt - x.updatedAt)]
+}
+/**
+ * 토폴로지에서 묶은 상자별로 호스트를 나눈다. 여러 겹이면 가장 안쪽 상자를 따르고,
  * 여러 그림에 있으면 먼저 나온 그림을 따른다. 묶이지 않은 호스트는 area 없이 마지막에 둔다.
  */
 export function byArea(hosts: HostView[], topologies: Topology[]): { area?: Area; hosts: HostView[] }[] {
@@ -315,6 +548,19 @@ export function byArea(hosts: HostView[], topologies: Topology[]): { area?: Area
     ...areas.map((area) => ({ area, hosts: hosts.filter((h) => areaOf.get(h.id) === area) })),
     { hosts: rest }
   ].filter((x) => x.hosts.length)
+}
+
+/** 묶음이 있는 그룹에서 어느 상자에도 들지 않은 호스트를 모으는 상자 */
+export const UNASSIGNED: Area = { id: 'unassigned', label: '미지정', color: 'slate' }
+/**
+ * 그룹의 호스트를 묶음별로 나누고, 묶음이 하나라도 있으면 나머지는 '미지정'으로 묶는다.
+ * 검색으로 일부만 보일 때도(shown) 그룹 전체(members)를 기준으로 판단한다.
+ */
+export function groupAreas(shown: HostView[], members: HostView[], topologies: Topology[], groupId?: string): { area?: Area; hosts: HostView[] }[] {
+  const sources = areaSources(topologies, groupId)
+  const sections = byArea(shown, sources)
+  const divided = !!groupId && byArea(members, sources).some((s) => s.area)
+  return divided ? sections.map((s) => (s.area ? s : { ...s, area: UNASSIGNED })) : sections
 }
 
 /** 저장할 필드만 남긴다(선택, 측정값 등 실행 중 상태 제거). */

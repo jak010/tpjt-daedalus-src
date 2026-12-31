@@ -34,7 +34,7 @@ const tint = (color?: Color): React.CSSProperties => ({ '--c': color ? colorHex(
 export function HostNode({ data, selected }: NodeProps<Node<HostNodeDoc['data'], 'host'>>) {
   const host = useApp((s) => s.hosts.find((h) => h.id === data.hostId))
   return (
-    <div className={`node host-node${selected ? ' selected' : ''}${host ? '' : ' missing'}`} style={tint(data.color)} title={host ? [osOf(host), '더블클릭하면 접속합니다'].filter(Boolean).join('\n') : undefined}>
+    <div className={`node host-node${selected ? ' selected' : ''}${host ? '' : ' missing'}`} style={tint(data.color)} title={host ? [osOf(host), host.memo, '더블클릭하면 접속합니다'].filter(Boolean).join('\n') : undefined}>
       {host ? <Server size={18} /> : <ServerOff size={18} />}
       <div className="node-text">
         <b className="ellipsis">{host?.label ?? data.label}</b>

@@ -15,6 +15,8 @@ export interface Host {
   os?: string
   /** 접속했을 때 서버에서 알아낸 OS */
   osDetected?: string
+  /** 자유롭게 적는 메모. 암호화하지 않으며 내보낸 파일에도 들어간다. */
+  memo?: string
   createdAt: number
   lastConnectedAt?: number
 }
@@ -177,6 +179,17 @@ export interface ConfigCandidate {
   /** ProxyJump 순서(앞쪽이 먼저 거치는 호스트) */
   jumps: string[]
   exists: boolean
+}
+
+/** 설정 파일을 적용하면 더해지거나 바뀌는 항목의 수 */
+export type SetupCounts = Record<'hosts' | 'groups' | 'topologies' | 'forwards', { add: number; update: number }>
+export interface SetupPreview {
+  file: string
+  counts: SetupCounts
+  /** 비밀번호를 다시 입력해야 하는 호스트의 이름 */
+  needPassword: string[]
+  /** 이 컴퓨터에 개인 키 파일이 없는 호스트의 이름 */
+  missingKey: string[]
 }
 
 export type Prompt =

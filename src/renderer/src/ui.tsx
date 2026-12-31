@@ -40,11 +40,11 @@ export function Segmented<T extends string>({ value, options, onChange, label }:
   )
 }
 
-export function Drawer({ title, onClose, children }: { title: string; onClose(): void; children: ReactNode }) {
+export function Drawer({ title, subject, onClose, children }: { title: string; /** 무엇을 편집하는지. 목록이 가려져도 알 수 있게 제목 아래에 둔다. */ subject?: ReactNode; onClose(): void; children: ReactNode }) {
   return (
     <aside className="drawer" aria-label={title} onKeyDown={(e) => e.key === 'Escape' && onClose()}>
       <header>
-        <h2>{title}</h2>
+        <div className="drawer-title"><h2>{title}</h2>{subject}</div>
         <button className="icon" onClick={onClose} aria-label="닫기"><X size={16} /></button>
       </header>
       {children}

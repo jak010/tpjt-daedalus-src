@@ -215,7 +215,9 @@ try {
 
   await step('노드를 더블클릭하면 터미널이 열린다', async () => {
     await node('db-01').dblclick()
+    // 첫 클릭에 열린 속성 창이 노드를 덮어도 두 번째 클릭을 놓치지 않고, 터미널은 하나만 연다.
     await poll(async () => (await page.locator('.tab.term .dot.connected').count()) === 2, '두 번째 터미널')
+    assert.equal(await page.locator('.tab.term').count(), 2)
     await button('홈').click()
   })
 
@@ -257,6 +259,7 @@ try {
 
   await step('SSH config를 가져오고 비밀번호를 암호화해 저장한다', async () => {
     await button('호스트').click()
+    await button('가져오기/내보내기').click()
     await button('SSH config 가져오기').click()
     await button('2개 가져오기').click()
     await page.getByRole('article').filter({ hasText: 'gw 경유' }).waitFor()
@@ -288,7 +291,11 @@ try {
     const toggle = row.getByRole('button', { name: /호스트 3개/ })
     assert.equal(await items.count(), 0) // 처음에는 접혀 있다
     await toggle.click()
-    assert.deepEqual(await items.locator('.name').allInnerTexts(), ['app-01', 'bastion', 'db-01'])
+    // 연관 그룹으로 지정하지 않은 그림의 묶음도 따르고, 묶지 않은 호스트는 미지정에 모인다.
+    const area = (name) => row.getByRole('group', { name, exact: true }).locator('.name').allInnerTexts()
+    assert.deepEqual(await area('내부망'), ['app-01', 'db-01'])
+    assert.deepEqual(await area('미지정'), ['bastion'])
+    assert.equal(await items.count(), 3)
     await shot('groups-open')
     await toggle.click()
     assert.equal(await items.count(), 0)

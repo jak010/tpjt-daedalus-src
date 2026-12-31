@@ -1,16 +1,17 @@
 import {
-  Background, ConnectionMode, Controls, MiniMap, ReactFlow, reconnectEdge, SelectionMode, useReactFlow,
+  Background, BackgroundVariant, ConnectionMode, Controls, MiniMap, ReactFlow, reconnectEdge, SelectionMode, useReactFlow, ViewportPortal,
   type Connection
 } from '@xyflow/react'
-import { Group, Hand, ImageDown, MousePointer2, Redo2, SquareTerminal, Trash2, Undo2, Ungroup } from 'lucide-react'
+import { AlignHorizontalSpaceAround, ChevronDown, Grid3x3, Group, Hand, ImageDown, MousePointer2, Redo2, SquareTerminal, Trash2, Undo2, Ungroup } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { osOf, type Color, type EdgeStyle, type HostGroup, type HostView, type Topology } from '../../../shared/types'
-import { api, attempt, openTerminal, putTopology, toast, useApp, usePick } from '../store'
+import { api, attempt, openTerminal, putTopology, reloadHosts, toast, useApp, usePick } from '../store'
 import { colorHex, ColorPicker, customColors } from '../colors'
-import { Field, Popover, Segmented } from '../ui'
+import { Field, Popover, Segmented, StatusDot } from '../ui'
 import { renderImage, type ImageFormat } from './exportImage'
 import {
-  addHost, addHostGroup, addMissingHosts, addShape, DEFAULT_EDGE, dropTarget, groupNodes, reparent, toDocument, ungroup, type FlowEdge, type FlowNode
+  adopt, addHost, addHostGroup, addHostInto, arrange, addMissingHosts, addShape, DEFAULT_EDGE, dropTarget, gapsAround, groupAt, groupHosts, groupNodes, reparent, settleIn, snapNodes, toDocument, ungroup,
+  type ArrangeGap, type ArrangeShape, type FlowEdge, type FlowNode
 } from './graph'
 import { DRAG_MIME, RecordContext, SHAPES, type DragItem } from './nodes'
 import { nodeTypes, toViewEdge } from './view'
@@ -28,6 +29,31 @@ export function Editor({ topology, insert, onInserted }: { topology: Topology; i
   const [tool, setTool] = useState<'select' | 'pan'>('select')
   const latest = useRef<Snapshot>({ nodes, edges })
   latest.current = { nodes, edges }
+
+  // --- 격자 ---
+  const [snap, setSnap] = useState(localStorage.getItem('gridSnap') !== 'off')
+  const [grid, setGrid] = useState<10 | 20>(localStorage.getItem('gridSize') === '10' ? 10 : 20)
+  useEffect(() => {
+    localStorage.setItem('gridSnap', snap ? 'on' : 'off')
+    localStorage.setItem('gridSize', String(grid))
+  }, [snap, grid])
+
+  // --- 묶음 정렬 ---
+  const [shape, setShape] = useState<ArrangeShape>(() => pickStored('arrangeShape', ['keep', 'row', 'col', 'grid'], 'keep'))
+  const [gap, setGap] = useState(() => pickStored('arrangeGap', ['auto', '20', '40', '80'], 'auto'))
+  const [autoArrange, setAutoArrange] = useState(localStorage.getItem('arrangeAuto') === 'on')
+  useEffect(() => {
+    localStorage.setItem('arrangeShape', shape)
+    localStorage.setItem('arrangeGap', gap)
+    localStorage.setItem('arrangeAuto', autoArrange ? 'on' : 'off')
+  }, [shape, gap, autoArrange])
+  const arrangeBoxes = useCallback((ns: FlowNode[], ids: string[]): FlowNode[] =>
+    arrange(ns, ids, shape, (gap === 'auto' ? gap : Number(gap)) satisfies ArrangeGap), [shape, gap])
+  /** 묶거나 넣은 직후, 자동 정렬이 켜져 있으면 해당 상자를 정렬한다. */
+  const afterJoin = useCallback((ns: FlowNode[], ids: string[]): FlowNode[] => {
+    const boxes = [...new Set(ns.flatMap((n) => (ids.includes(n.id) && n.parentId ? [n.parentId] : [])))]
+    return autoArrange && boxes.length ? arrangeBoxes(ns, boxes) : ns
+  }, [autoArrange, arrangeBoxes])
 
   // --- 실행 취소 ---
   const past = useRef<Snapshot[]>([])
@@ -65,7 +91,12 @@ export function Editor({ topology, insert, onInserted }: { topology: Topology; i
     saved.current = text
     putTopology({ ...base, ...doc, updatedAt: Date.now() })
   }, [topology.id])
+  const urgent = useRef(false)
   useEffect(() => {
+    if (urgent.current) {
+      urgent.current = false
+      return flush()
+    }
     const timer = setTimeout(flush, 300)
     return () => clearTimeout(timer)
   }, [nodes, edges, flush])
@@ -77,28 +108,70 @@ export function Editor({ topology, insert, onInserted }: { topology: Topology; i
     }
   }, [flush])
 
+  /** 묶음을 바꾸면 기다리지 않고 바로 저장해 호스트와 그룹 화면에 반영한다. */
+  const commit = useCallback((next: FlowNode[]) => {
+    setNodes(next)
+    latest.current = { ...latest.current, nodes: next }
+    flush()
+  }, [flush])
+
+  /** 새로 묶음에 들어간 항목이 있으면 알리고 바로 저장한다. */
+  const announceJoin = useCallback((next: FlowNode[], ids: string[]) => {
+    const joined = next.filter((n) => ids.includes(n.id) && n.parentId)
+    if (!joined.length) return
+    urgent.current = true
+    const boxes = [...new Set(joined.map((n) => n.parentId))].map((id) => next.find((n) => n.id === id)?.data.label || '이름 없음')
+    const what = joined.length > 1 ? `${joined.length}개 항목` : joined[0].type === 'host' ? '호스트' : '항목'
+    toast(`${boxes.map((x) => `"${x}"`).join(', ')} 묶음에 ${what}${what === '호스트' ? '를' : '을'} 넣었습니다.`)
+  }, [])
+  const dropInto = (dragged: { id: string }[]): void => {
+    const ids = dragged.map((n) => n.id)
+    const settle = (ns: FlowNode[]): [FlowNode[], string[]] => {
+      const parents = new Map(ns.map((n) => [n.id, n.parentId]))
+      const moved = reparent(ns, ids)
+      const joined = moved.filter((n) => n.parentId && n.parentId !== parents.get(n.id)).map((n) => n.id)
+      return [afterJoin(settleIn(moved, joined), joined), joined]
+    }
+    setTarget(undefined)
+    announceJoin(...settle(latest.current.nodes))
+    setNodes((ns) => settle(ns)[0])
+  }
+
   // --- 추가 ---
-  const add = useCallback((item: DragItem, at: { x: number; y: number }) => {
+  const add = useCallback((item: DragItem, at: { x: number; y: number }, into?: string) => {
     const { hosts, groups } = useApp.getState()
     record()
     setEdges((es) => es.map((e) => (e.selected ? { ...e, selected: false } : e)))
-    setNodes((ns) => {
+    // 새로 놓은 항목은 선택된 채로 더해진다.
+    const align = (ns: FlowNode[]): FlowNode[] => (snap ? snapNodes(ns, new Set(ns.filter((n) => n.selected).map((n) => n.id)), grid) : ns)
+    const next = put(latest.current.nodes)
+    if (next !== latest.current.nodes) {
+      const added = next.filter((n) => n.selected).map((n) => n.id)
+      const placed = afterJoin(settleIn(into ? next : align(next), added), added)
+      setNodes(placed)
+      announceJoin(placed, added)
+    }
+    function put(ns: FlowNode[]): FlowNode[] {
       if (item.kind === 'shape') return addShape(ns, item.icon, SHAPES[item.icon][0], at, item.icon === 'note' ? 'amber' : undefined)
       if (item.kind === 'hosts') {
         const group = groups.find((g) => g.name === item.name)
         return group ? addHostGroup(ns, group, hosts.filter((h) => h.group === group.name), at) : ns
       }
       const host = hosts.find((h) => h.id === item.id)
-      return host ? addHost(ns, host, at) : ns
-    })
-  }, [record])
+      return !host ? ns : into ? addHostInto(ns, into, host) : addHost(ns, host, at)
+    }
+  }, [record, snap, grid, announceJoin, afterJoin])
 
   const count = useRef(0)
   useEffect(() => {
     if (!insert) return
     const r = box.current!.getBoundingClientRect()
     const shift = (count.current++ % 6) * 28 // 연달아 추가해도 완전히 겹치지 않게 한다.
-    add(insert.item, rf.screenToFlowPosition({ x: r.x + r.width / 2 + shift, y: r.y + r.height / 2 + shift }))
+    // 상자나 그 안의 항목을 골라 두었으면 그 상자에 넣는다.
+    const chosen = latest.current.nodes.filter((n) => n.selected)
+    const boxes = new Set(chosen.map((n) => (n.type === 'group' ? n.id : n.parentId)))
+    const into = insert.item.kind === 'host' && boxes.size === 1 ? [...boxes][0] : undefined
+    add(insert.item, rf.screenToFlowPosition({ x: r.x + r.width / 2 + shift, y: r.y + r.height / 2 + shift }), into)
     onInserted()
   }, [insert])
 
@@ -111,14 +184,19 @@ export function Editor({ topology, insert, onInserted }: { topology: Topology; i
     const ids = latest.current.nodes.filter((n) => n.selected).map((n) => n.id)
     if (!ids.length) return
     record()
-    setNodes((ns) => groupNodes(ns, ids, groupColor))
-  }, [record, groupColor])
+    const grouped = groupNodes(latest.current.nodes, ids, groupColor)
+    const made = grouped.find((n) => n.selected)!
+    const next = autoArrange ? arrangeBoxes(grouped, [made.id]) : grouped
+    commit(next)
+    const { members, loose } = groupHosts(next, made.id)
+    toast(`${members.length ? `호스트 ${members.length}개` : `항목 ${ids.length}개`}를 묶었습니다.${loose.length ? ` 상자 안의 ${loose.length}개는 묶이지 않았습니다.` : ''}`)
+  }, [record, commit, groupColor, autoArrange, arrangeBoxes])
   const doUngroup = useCallback(() => {
     const ids = latest.current.nodes.filter((n) => n.selected && n.type === 'group').map((n) => n.id)
     if (!ids.length) return
     record()
-    setNodes((ns) => ids.reduce(ungroup, ns))
-  }, [record])
+    commit(ids.reduce(ungroup, latest.current.nodes))
+  }, [record, commit])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
@@ -135,6 +213,25 @@ export function Editor({ topology, insert, onInserted }: { topology: Topology; i
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [travel, doGroup, doUngroup])
+
+  /** 고른 상자나 고른 항목이 든 상자. 고른 것이 없으면 전부 */
+  const arrangeTargets = picked.length
+    ? [...new Set(picked.flatMap((n) => (n.type === 'group' ? [n.id] : n.parentId ? [n.parentId] : [])))]
+    : nodes.filter((n) => n.type === 'group').map((n) => n.id)
+  const doArrange = (): void => {
+    record()
+    commit(arrangeBoxes(latest.current.nodes, arrangeTargets))
+  }
+  /** 고른 항목을, 고른 것이 없으면 전부를 격자에 맞춘다. */
+  const alignToGrid = (): void => {
+    const ids = picked.length ? picked : nodes
+    record()
+    setNodes((ns) => snapNodes(ns, new Set(ids.map((n) => n.id)), grid))
+  }
+  const gaps = useMemo(() => {
+    const chosen = nodes.filter((n) => n.selected)
+    return chosen.length === 1 ? gapsAround(nodes, chosen[0].id) : []
+  }, [nodes])
 
   // --- 연관 그룹 ---
   const { hosts, groups } = usePick('hosts', 'groups')
@@ -198,8 +295,29 @@ export function Editor({ topology, insert, onInserted }: { topology: Topology; i
     ])
   }
 
-  const viewNodes = useMemo(() => (target ? nodes.map((n) => (n.id === target ? { ...n, className: 'drop-target' } : n)) : nodes), [nodes, target])
+  // 상자를 고르면 실제로 묶인 호스트와, 안에 보이지만 묶이지 않은 호스트를 구분해 보여준다.
+  const boxId = picked.length === 1 && picked[0].type === 'group' ? picked[0].id : undefined
+  const inBox = useMemo(() => (boxId ? groupHosts(nodes, boxId) : undefined), [nodes, boxId])
+  const viewNodes = useMemo(() => {
+    if (!target && !inBox) return nodes
+    const mark = new Map<string, string>()
+    for (const n of inBox?.members ?? []) mark.set(n.id, 'member')
+    for (const n of inBox?.loose ?? []) mark.set(n.id, 'loose')
+    if (target) mark.set(target, 'drop-target')
+    return nodes.map((n) => (mark.has(n.id) ? { ...n, className: mark.get(n.id) } : n))
+  }, [nodes, target, inBox])
   const viewEdges = useMemo(() => edges.map(toViewEdge), [edges])
+
+  // 첫 클릭에 속성 창이 열리며 커서 자리를 덮으면, 더블클릭의 두 번째 클릭이 속성 창의 버튼에 들어간다.
+  const lastClick = useRef({ at: -Infinity, x: 0, y: 0, hostId: undefined as string | undefined })
+  const catchSecondClick = (e: React.MouseEvent): void => {
+    const { at, x, y, hostId } = lastClick.current
+    if (e.timeStamp - at > 500 || Math.hypot(e.clientX - x, e.clientY - y) > 6) return
+    e.preventDefault()
+    e.stopPropagation()
+    lastClick.current.at = -Infinity
+    if (hostId) openTerminal(hostId)
+  }
 
   const recordResize = useCallback(() => record(), [record])
   // 빈 캔버스에서 fitView를 켜 두면 첫 노드를 놓는 순간 화면이 움직인다.
@@ -211,12 +329,19 @@ export function Editor({ topology, insert, onInserted }: { topology: Topology; i
       <div
         ref={box} className="canvas"
         onKeyDownCapture={(e) => e.key.startsWith('Arrow') && picked.length > 0 && !!(e.target as Element).closest('.react-flow__node, .react-flow__nodesselection') && record('arrows')}
-        onDragOver={(e) => e.dataTransfer.types.includes(DRAG_MIME) && (e.preventDefault(), (e.dataTransfer.dropEffect = 'copy'))}
+        onDragOver={(e) => {
+          if (!e.dataTransfer.types.includes(DRAG_MIME)) return
+          e.preventDefault()
+          e.dataTransfer.dropEffect = 'copy'
+          setTarget(groupAt(latest.current.nodes, rf.screenToFlowPosition({ x: e.clientX, y: e.clientY }, { snapToGrid: false })))
+        }}
+        onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setTarget(undefined)}
         onDrop={(e) => {
+          setTarget(undefined)
           const raw = e.dataTransfer.getData(DRAG_MIME)
           if (!raw) return
           e.preventDefault()
-          add(JSON.parse(raw), rf.screenToFlowPosition({ x: e.clientX, y: e.clientY }))
+          add(JSON.parse(raw), rf.screenToFlowPosition({ x: e.clientX, y: e.clientY }, { snapToGrid: false }))
         }}
       >
         <div className="canvas-top">
@@ -232,6 +357,26 @@ export function Editor({ topology, insert, onInserted }: { topology: Topology; i
               {() => <ColorPicker label="묶을 때 쓸 색" value={groupColor} used={used} onChange={setGroupColor} />}
             </Popover>
             <button disabled={!picked.some((n) => n.type === 'group')} title={`${mod}Shift+G`} onClick={doUngroup}><Ungroup size={15} /> 풀기</button>
+            <Popover label="묶음 정렬" trigger={<><AlignHorizontalSpaceAround size={15} /> 정렬</>}>
+              {() => (
+                <div className="grid-menu">
+                  <div className="field"><span>모양</span><Segmented<ArrangeShape> label="정렬 모양" value={shape} onChange={setShape} options={[['keep', '그대로'], ['row', '가로'], ['col', '세로'], ['grid', '격자']]} /></div>
+                  <div className="field"><span>호스트 간격</span><Segmented label="호스트 간격" value={gap} onChange={setGap} options={[['auto', '자동'], ['20', '20'], ['40', '40'], ['80', '80']]} /></div>
+                  <button disabled={!arrangeTargets.length} onClick={doArrange}>{picked.length ? `고른 묶음 ${arrangeTargets.length}개 정렬` : `모든 묶음 ${arrangeTargets.length}개 정렬`}</button>
+                  <label className="check"><input type="checkbox" checked={autoArrange} onChange={(e) => setAutoArrange(e.target.checked)} /> 묶거나 넣을 때 자동 정렬</label>
+                </div>
+              )}
+            </Popover>
+            <span className="sep" />
+            <button className="icon" aria-pressed={snap} aria-label="격자 맞춤" title={snap ? `격자 맞춤 켜짐 (${grid}px)` : '격자 맞춤 꺼짐'} onClick={() => setSnap(!snap)}><Grid3x3 size={15} /></button>
+            <Popover label="격자 설정" trigger={<ChevronDown size={13} />}>
+              {(close) => (
+                <div className="grid-menu">
+                  <div className="field"><span>격자 간격</span><Segmented label="격자 간격" value={String(grid) as '10' | '20'} onChange={(v) => (setGrid(v === '10' ? 10 : 20), setSnap(true))} options={[['10', '10px'], ['20', '20px']]} /></div>
+                  <button disabled={!nodes.length} onClick={() => (alignToGrid(), close())}>{picked.length ? `고른 ${picked.length}개를 격자에 맞추기` : '전체를 격자에 맞추기'}</button>
+                </div>
+              )}
+            </Popover>
             <span className="sep" />
             <Popover label="이미지로 저장" disabled={!nodes.length || exporting} trigger={<ImageDown size={15} />}>
               {(close) => (
@@ -263,18 +408,21 @@ export function Editor({ topology, insert, onInserted }: { topology: Topology; i
           }}
           onNodeDragStart={() => record()}
           onSelectionDragStart={() => record()}
-          onNodeDrag={(_, node, dragged) => setTarget(dropTarget(latest.current.nodes, dragged.map((n) => n.id), node.id))}
-          onNodeDragStop={(_, _node, dragged) => {
-            setTarget(undefined)
-            setNodes((ns) => reparent(ns, dragged.map((n) => n.id)))
+          onNodeDrag={(_, node, dragged) => {
+            // 화면 상태는 한 박자 늦으므로 지금 끌고 있는 위치로 판단한다.
+            const at = new Map(dragged.map((n) => [n.id, n.position]))
+            const now = latest.current.nodes.map((n) => (at.has(n.id) ? { ...n, position: at.get(n.id)! } : n))
+            setTarget(dropTarget(now, [...at.keys()], node.id))
           }}
-          onSelectionDragStop={(_, dragged) => setNodes((ns) => reparent(ns, dragged.map((n) => n.id)))}
+          onNodeDragStop={(_, _node, dragged) => dropInto(dragged)}
+          onSelectionDragStop={(_, dragged) => dropInto(dragged)}
           onBeforeDelete={async ({ nodes: ns, edges: es }) => {
             // React Flow는 창 전체의 키 입력을 듣는다. 다른 화면이나 대화상자에서 누른 키로 지우지 않는다.
             if (!box.current?.offsetParent || document.querySelector('dialog[open]') || !(ns.length || es.length)) return false
             record()
             return true
           }}
+          onNodeClick={(e, n) => (lastClick.current = { at: e.timeStamp, x: e.clientX, y: e.clientY, hostId: n.type === 'host' ? n.data.hostId : undefined })}
           onNodeDoubleClick={(_, n) => n.type === 'host' && openTerminal(n.data.hostId)}
           connectionMode={ConnectionMode.Loose}
           connectionRadius={28}
@@ -283,19 +431,39 @@ export function Editor({ topology, insert, onInserted }: { topology: Topology; i
           panOnScroll zoomOnDoubleClick={false}
           elevateNodesOnSelect={false}
           minZoom={0.2} maxZoom={2} fitView={fitOnOpen} fitViewOptions={{ maxZoom: 1, padding: '60px' }}
-          snapToGrid snapGrid={[10, 10]}
+          snapToGrid={snap} snapGrid={[grid, grid]}
           forceColorMode="dark"
         >
-          <Background gap={20} size={1.2} />
+          {snap ? (
+            <>
+              <Background id="fine" variant={BackgroundVariant.Lines} gap={grid} lineWidth={0.5} color="#1d222d" />
+              <Background id="coarse" variant={BackgroundVariant.Lines} gap={100} lineWidth={1} color="#2a3140" bgColor="transparent" />
+            </>
+          ) : <Background gap={20} size={1.2} />}
+          {!exporting && !!gaps.length && (
+            <ViewportPortal>
+              {gaps.map((g, i) => (
+                <div key={i} className={`gap ${g.dir}${g.even ? ' even' : ''}`} style={{ transform: `translate(${g.x}px, ${g.y}px)`, [g.dir === 'row' ? 'width' : 'height']: g.size }}>
+                  <span>{Math.round(g.size)}</span>
+                </div>
+              ))}
+            </ViewportPortal>
+          )}
           <Controls showInteractive={false} />
           {nodes.length > 8 && <MiniMap pannable zoomable />}
         </ReactFlow>
         </RecordContext>
       </div>
       {(picked.length > 0 || pickedEdges.length > 0) && (
-        <aside className="inspector" aria-label="선택한 항목의 속성">
+        <aside className="inspector" aria-label="선택한 항목의 속성" onClickCapture={catchSecondClick}>
           <h3>{picked.length + pickedEdges.length > 1 ? `${picked.length + pickedEdges.length}개 선택됨` : picked[0] ? { host: '호스트', group: '그룹', shape: '도형' }[picked[0].type] : '연결선'}</h3>
           {picked.length === 1 && !pickedEdges.length && <NodeFields node={picked[0]} onLabel={(label) => patchNodes(`label-${picked[0].id}`, { label })} />}
+          {boxId && inBox && (
+            <BoxHosts {...inBox} onAdopt={() => {
+              record()
+              commit(adopt(latest.current.nodes, boxId, inBox.loose.map((n) => n.id)))
+            }} />
+          )}
           {picked.length > 0 && <ColorPicker label="색" value={same(picked.map((n) => n.data.color))} used={used} onChange={(color, live) => patchNodes(live ? 'color' : '', { color })} />}
           {pickedEdges.length > 0 && !picked.length && (
             <>
@@ -315,7 +483,60 @@ export function Editor({ topology, insert, onInserted }: { topology: Topology; i
   )
 }
 
+const pickStored = <T extends string>(key: string, allowed: T[], fallback: T): T => allowed.find((v) => v === localStorage.getItem(key)) ?? fallback
+
 const same = <T,>(values: T[]): T | undefined => (values.every((v) => v === values[0]) ? values[0] : undefined)
+
+/** 상자에 무엇이 묶였는지 확인한다. */
+function BoxHosts({ members, loose, onAdopt }: ReturnType<typeof groupHosts> & { onAdopt(): void }) {
+  const { hosts } = usePick('hosts')
+  const list = (nodes: typeof members): React.ReactNode => (
+    <ul>{nodes.map((n) => <li key={n.id}><StatusDot hostId={n.data.hostId} /><span className="ellipsis">{hosts.find((h) => h.id === n.data.hostId)?.label ?? `${n.data.label} (삭제됨)`}</span></li>)}</ul>
+  )
+  return (
+    <>
+      <div className="field box-hosts" role="group" aria-label="묶인 호스트">
+        <span>묶인 호스트 {members.length}개</span>
+        {members.length ? list(members) : <small>호스트를 끌어다 상자 안에 놓으세요.</small>}
+      </div>
+      {!!loose.length && (
+        <div className="field box-hosts loose" role="group" aria-label="묶이지 않은 호스트">
+          <span>상자 안에 있지만 묶이지 않음 {loose.length}개</span>
+          {list(loose)}
+          <button onClick={onAdopt}>이 묶음에 넣기</button>
+        </div>
+      )}
+    </>
+  )
+}
+
+/** 호스트의 메모를 보고 바로 고친다. 입력을 멈추거나 선택을 풀면 저장한다. */
+function HostMemo({ host }: { host: HostView }) {
+  const [text, setText] = useState(host.memo ?? '')
+  const pending = useRef<string>(undefined)
+  const save = useCallback(() => {
+    const memo = pending.current
+    if (memo === undefined) return
+    pending.current = undefined
+    void attempt(api.hostMemo(host.id, memo).then(reloadHosts))
+  }, [host.id])
+  useEffect(() => {
+    const timer = setTimeout(save, 400)
+    return () => clearTimeout(timer)
+  }, [text, save])
+  useEffect(() => {
+    window.addEventListener('beforeunload', save)
+    return () => {
+      window.removeEventListener('beforeunload', save)
+      save()
+    }
+  }, [save])
+  return (
+    <Field label="메모" hint="이 호스트의 메모입니다. 적으면 자동으로 저장되고 호스트 관리에도 보입니다. 비밀번호는 적지 마세요.">
+      <textarea rows={5} placeholder="예: 담당자, 용도, 점검 시간" value={text} onChange={(e) => (setText(e.target.value), (pending.current = e.target.value))} />
+    </Field>
+  )
+}
 
 function NodeFields({ node, onLabel }: { node: FlowNode; onLabel(label: string): void }) {
   const { hosts } = usePick('hosts')
@@ -332,6 +553,7 @@ function NodeFields({ node, onLabel }: { node: FlowNode; onLabel(label: string):
           {jump && <><dt>경유</dt><dd>{jump.label}</dd></>}
         </dl>
         <button className="primary" onClick={() => openTerminal(host.id)}><SquareTerminal size={14} /> 터미널 열기</button>
+        <HostMemo key={host.id} host={host} />
       </>
     )
   }

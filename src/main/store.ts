@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
-import type { Forward, ForwardInput, Host, HostGroup, HostGroupInput, HostInput, HostView, Topology } from '../shared/types'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import type { Forward, ForwardInput, Host, HostGroup, HostGroupInput, HostInput, HostView, SetupCounts, Topology } from '../shared/types'
+import type { Setup } from './setup'
 
 export interface Cipher {
   available(): boolean
@@ -139,6 +140,7 @@ export class Store {
       group: input.group?.trim() || undefined,
       tags: [...new Set(input.tags.map((t) => t.trim()).filter(Boolean))],
       os: input.os?.trim() || undefined,
+      memo: input.memo?.trim() || undefined,
       osDetected: sameServer ? prev.osDetected : undefined,
       createdAt: prev?.createdAt ?? Date.now(),
       lastConnectedAt: prev?.lastConnectedAt
@@ -206,6 +208,11 @@ export class Store {
   }
 
   /** 바뀐 것이 있으면 저장하고 true를 돌려준다. */
+  setMemo(id: string, memo: string): void {
+    this.host(id)
+    this.data.hosts = this.data.hosts.map((h) => (h.id === id ? { ...h, memo: memo.trim() || undefined } : h))
+    this.save()
+  }
   setDetectedOs(id: string, os: string): boolean {
     if (!this.data.hosts.some((h) => h.id === id && h.osDetected !== os)) return false
     this.data.hosts = this.data.hosts.map((h) => (h.id === id ? { ...h, osDetected: os } : h))
@@ -239,6 +246,115 @@ export class Store {
       entry[kind] = this.cipher.encrypt(value)
     }
     this.data.secrets[id] = entry
+  }
+
+  // --- 설정 옮기기 ---
+  setup(): Setup {
+    const { hosts, groups, topologies, forwards } = this.data
+    return { hosts, groups, topologies, forwards }
+  }
+
+  /**
+   * 설정 파일의 내용을 지금 데이터에 합친 결과를 만든다. 저장하지는 않는다.
+   * 같은 항목은 파일의 내용으로 바꾸고, 파일에 없는 항목은 그대로 둔다.
+   */
+  planSetup(setup: Setup): { next: Data; counts: SetupCounts; changedHosts: string[] } {
+    const { data } = this
+    // 두 환경에서 따로 등록해 id가 다르더라도 이름과 접속 대상이 같으면 같은 호스트로 본다.
+    const sameKey = (h: Host): string => JSON.stringify([h.label, h.address, h.port, h.username])
+    const incoming = new Set(setup.hosts.map((h) => h.id))
+    const byKey = new Map(data.hosts.filter((h) => !incoming.has(h.id)).map((h) => [sameKey(h), h.id]))
+    const known = new Set(data.hosts.map((h) => h.id))
+    const hostId = new Map<string, string>()
+    for (const h of setup.hosts) {
+      const twin = known.has(h.id) ? undefined : byKey.get(sameKey(h))
+      if (twin) byKey.delete(sameKey(h))
+      hostId.set(h.id, twin ?? h.id)
+    }
+    const toHost = (id: string): string => hostId.get(id) ?? id
+
+    // 그룹은 이름이 소속을 나타내므로 이름이 같으면 같은 그룹이다. id만 같으면 이름이 바뀐 것이다.
+    const groupId = new Map<string, string>()
+    const renamed = new Map<string, string>()
+    let groups = data.groups
+    const counts: SetupCounts = { hosts: { add: 0, update: 0 }, groups: { add: 0, update: 0 }, topologies: { add: 0, update: 0 }, forwards: { add: 0, update: 0 } }
+    const count = (kind: keyof SetupCounts, exists: boolean): void => void counts[kind][exists ? 'update' : 'add']++
+    const incomingNames = new Set(setup.groups.map((g) => g.name))
+    for (const g of setup.groups) {
+      const named = groups.find((x) => x.name === g.name)
+      const sameId = groups.find((x) => x.id === g.id)
+      count('groups', !!(named ?? sameId))
+      if (named) {
+        groupId.set(g.id, named.id)
+        groups = groups.map((x) => (x === named ? { ...named, color: g.color } : x))
+      } else if (sameId && !incomingNames.has(sameId.name)) {
+        renamed.set(sameId.name, g.name)
+        groups = groups.map((x) => (x === sameId ? g : x))
+      } else {
+        const id = sameId ? randomUUID() : g.id
+        groupId.set(g.id, id)
+        groups = [...groups, { ...g, id }]
+      }
+    }
+    const toGroup = (id: string): string => groupId.get(id) ?? id
+
+    const merge = <T extends { id: string }>(kind: keyof SetupCounts, mine: T[], theirs: T[]): T[] => {
+      const map = new Map(mine.map((x) => [x.id, x]))
+      for (const x of theirs) {
+        count(kind, map.has(x.id))
+        map.set(x.id, x)
+      }
+      return [...map.values()]
+    }
+    const before = new Map(data.hosts.map((h) => [h.id, h]))
+    const hosts = merge(
+      'hosts',
+      data.hosts.map((h) => (h.group && renamed.has(h.group) ? { ...h, group: renamed.get(h.group) } : h)),
+      setup.hosts.map((h) => {
+        const id = toHost(h.id)
+        return { ...h, id, jumpHostId: h.jumpHostId && toHost(h.jumpHostId), lastConnectedAt: before.get(id)?.lastConnectedAt }
+      })
+    )
+    const jumps = new Map(hosts.map((h) => [h.id, h.jumpHostId]))
+    for (const h of hosts) {
+      const seen = new Set([h.id])
+      for (let cur = h.jumpHostId; cur; cur = jumps.get(cur)) {
+        if (seen.has(cur)) throw new Error(`"${h.label}"의 점프 호스트가 서로를 가리켜 순환합니다.`)
+        seen.add(cur)
+      }
+    }
+
+    // 접속 대상이 달라졌으면 저장된 비밀번호를 버린다. 남겨 두면 파일이 가리키는 다른 서버로 비밀번호가 전송된다.
+    const target = (h: Host): string => JSON.stringify([h.address, h.port, h.username, h.jumpHostId ?? null])
+    const secrets = { ...data.secrets }
+    const changedHosts: string[] = []
+    for (const h of hosts) {
+      const old = before.get(h.id)
+      if (!old || JSON.stringify(old) === JSON.stringify(h)) continue
+      changedHosts.push(h.id)
+      if (target(old) !== target(h)) delete secrets[h.id]
+    }
+
+    const topologies = merge('topologies', data.topologies, setup.topologies.map((t) => ({
+      ...t,
+      groupIds: [...new Set(t.groupIds?.map(toGroup))],
+      nodes: t.nodes.map((n) =>
+        n.type === 'host' ? { ...n, data: { ...n.data, hostId: toHost(n.data.hostId) } }
+        : n.type === 'group' && n.data.hostGroupId ? { ...n, data: { ...n.data, hostGroupId: toGroup(n.data.hostGroupId) } }
+        : n)
+    })))
+    const forwards = merge('forwards', data.forwards, setup.forwards.map((f) => ({ ...f, hostId: toHost(f.hostId) })))
+    return { next: { ...data, hosts, groups, secrets, topologies, forwards }, counts, changedHosts }
+  }
+
+  /** 되돌릴 수 있게 지금 파일을 옆에 복사해 두고 적용한다. 바뀐 기존 호스트의 id를 돌려준다. */
+  applySetup(setup: Setup): string[] {
+    const { next, changedHosts } = this.planSetup(setup)
+    if (existsSync(this.file)) copyFileSync(this.file, join(dirname(this.file), 'daedalus.before-import.json'))
+    this.data = next
+    for (const h of this.data.hosts) this.ensureGroup(h.group)
+    this.save()
+    return changedHosts
   }
 
   // --- topologies ---
