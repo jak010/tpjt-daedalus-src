@@ -38,8 +38,9 @@ input::placeholder { color: #75809a; }
 input[type='checkbox'] { width: auto; accent-color: var(--accent); }
 
 .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: transparent; border: 1.5px solid #66718a; }
-.dot.connected { background: var(--ok); border-color: var(--ok); }
+:is(.dot.connected, .dot.up) { background: var(--ok); border-color: var(--ok); }
 .dot.failed { background: var(--bad); border-color: var(--bad); }
+.dot.unknown { background: #e8d44d; border-color: #e8d44d; }
 .dot.connecting { border-color: var(--accent); background: var(--accent); animation: pulse 1s infinite alternate; }
 @keyframes pulse { to { opacity: .3; } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
@@ -84,6 +85,10 @@ input[type='checkbox'] { width: auto; accent-color: var(--accent); }
 .tag { font-size: 11px; padding: 1px 7px; border-radius: 4px; background: var(--raised); color: var(--muted); }
 .os { font-size: 12px; color: var(--muted); }
 .tag.via { color: var(--accent); }
+.tag-filter { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; max-height: 92px; overflow-y: auto; color: var(--muted); }
+.tag-filter button:not(.link) { padding: 2px 9px; font-size: 12px; overflow-wrap: anywhere; }
+.tag-filter button[aria-pressed='true'] { background: color-mix(in srgb, var(--accent) 18%, var(--panel)); border-color: var(--accent); }
+.tag-filter button.link { align-self: center; }
 .rows { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
 .rows:empty { display: none; }
 .rows li { display: flex; align-items: center; gap: 12px; padding: 11px 14px; }
@@ -97,6 +102,10 @@ input[type='checkbox'] { width: auto; accent-color: var(--accent); }
 .drawer-title b { color: var(--accent); }
 .drawer-body { scroll-padding-bottom: 76px; flex: 1; overflow: auto; padding: 6px 18px 0; display: flex; flex-direction: column; gap: 14px; }
 .drawer-body > footer { position: sticky; bottom: 0; background: var(--panel); padding: 12px 0; margin-top: auto; display: flex; gap: 8px; border-top: 1px solid var(--line); }
+/* 편집 창에서 맥락이 같은 입력칸을 묶는다. */
+.drawer-body > fieldset { flex: none; min-width: 0; margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; gap: 12px; }
+.drawer-body > fieldset + fieldset { border-top: 1px solid var(--line); padding-top: 14px; }
+.drawer-body legend { float: left; padding: 0; color: var(--accent); font-size: 12px; font-weight: 700; }
 .field { display: flex; flex-direction: column; gap: 4px; flex: 1 1 auto; min-width: 0; }
 .drawer-body > .field { flex: none; }
 .field > label { display: flex; flex-direction: column; gap: 4px; }
@@ -290,9 +299,6 @@ button.quiet:hover:not(:disabled) { background: var(--hover); color: var(--text)
 .side .zoom button { padding: 5px 7px; justify-content: center; }
 .side .zoom .percent { flex: 1; font-size: 12px; font-variant-numeric: tabular-nums; }
 .chooser.end .popover { left: auto; right: 0; }
-.dot.up { background: none; border: 2px solid var(--ok, #5fc992); }
-.status-text { flex: none; font-size: 11px; color: var(--muted); }
-.status-text.connected { color: #5fc992; } .status-text.failed { color: var(--bad); }
 .health { display: flex; align-items: center; gap: 2px; white-space: nowrap; }
 .busy svg { animation: spin 1s linear infinite; }
 @keyframes spin { to { rotate: 360deg; } }

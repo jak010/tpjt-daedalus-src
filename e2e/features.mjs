@@ -42,10 +42,10 @@ let { app, page } = await launch()
 const button = (name, scope = page) => scope.getByRole('button', { name, exact: true })
 const row = (name) => page.locator(`[data-group-row="${name}"]`)
 const card = (name) => page.getByRole('article').filter({ has: page.getByText(name, { exact: true }) })
-/** 정상 응답은 점으로만, 나머지 상태는 글자로도 보여준다. */
+/** 상태는 글자 없이 점으로만 보여준다. */
 const status = async (scope, text) => {
   await scope.locator(`.dot[aria-label="${text}"]`).waitFor()
-  assert.equal(await scope.locator('.status-text', { hasText: text }).count(), text === '응답함' ? 0 : 1)
+  assert.equal(await scope.getByText(text, { exact: true }).count(), 0)
 }
 const shot = (name) => page.screenshot({ path: join(shots, `feat-${name}.png`) })
 let failed = 0
@@ -75,8 +75,8 @@ const tip = async (target) => {
   })
 }
 try {
-  await check('상태 확인: 응답함, 응답 없음, 확인 안 됨을 구분한다', async () => {
-    await status(card('live'), '응답함')
+  await check('상태 확인: 살아있음, 응답 없음, 확인 안 됨을 구분한다', async () => {
+    await status(card('live'), '살아있음')
     await status(card('dead'), '응답 없음')
     await status(card('inner'), '확인 안 됨')
     await shot('hosts')
@@ -164,8 +164,8 @@ try {
     assert.equal(await page.getByLabel('SFTP로 접속할 호스트').inputValue(), 'live')
     await shot('sftp')
     await button('홈').click()
-    await status(card('live'), '연결됨')
-    await status(card('inner'), '응답함')
+    await status(card('live'), '살아있음')
+    await status(card('inner'), '살아있음')
   })
   await check('SFTP 버튼: 같은 호스트는 유지하고 다른 호스트로는 바꾼다', async () => {
     await button('live SFTP').click()
@@ -176,7 +176,7 @@ try {
     await button('SFTP 연결 끊기').waitFor()
     assert.equal(await page.getByLabel('SFTP로 접속할 호스트').inputValue(), 'multi')
     await button('홈').click()
-    await status(card('multi'), '연결됨')
+    await status(card('multi'), '살아있음')
     await status(card('inner'), '확인 안 됨') // live 연결이 끊겨 더는 확인할 수 없다
   })
   await check('상태 확인을 끄면 표시를 지운다', async () => {
@@ -235,7 +235,7 @@ try {
     await app.close()
     ;({ app, page } = await launch())
     await page.getByText('110%', { exact: true }).waitFor()
-    await status(card('live'), '응답함')
+    await status(card('live'), '살아있음')
   })
   await check('콘솔 오류 없음', async () => assert.deepEqual(problems, []))
 } finally {

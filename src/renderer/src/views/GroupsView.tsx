@@ -4,7 +4,7 @@ import { osOf, type HostGroup, type HostView } from '../../../shared/types'
 import { colorHex, ColorPicker, customColors, memoStyle } from '../colors'
 import { api, attempt, confirm, openTerminal, reloadHosts, useApp, usePick } from '../store'
 import { GroupTopologyDialog } from '../topology/GroupTopologyDialog'
-import { Drawer, Field, Popover, StatusDot, StatusText } from '../ui'
+import { Drawer, Field, Popover, StatusDot } from '../ui'
 import { groupAreas } from '../topology/graph'
 import { TopologyPreview } from '../topology/Preview'
 import { byOrder } from '../order'
@@ -102,7 +102,6 @@ export function GroupsView() {
                             <StatusDot hostId={h.id} />
                             <span className="who"><span className="ellipsis name" title={h.label}>{h.label}</span><Tags tags={h.tags} /></span>
                             <code className="ellipsis grow" title={hostAddress(h)}>{hostAddress(h)}</code>
-                            <StatusText hostId={h.id} />
                             {osOf(h) && <span className="os ellipsis" title={osOf(h)}>{osOf(h)}</span>}
                             {h.memo && <span className="memo-mark" style={memoStyle(h.memoColor)} role="img" aria-label={`메모: ${h.memo}`} title={h.memo}><StickyNote size={14} /></span>}
                             {h.jumpHostId && <span className="tag via">{label(h.jumpHostId)} 경유</span>}

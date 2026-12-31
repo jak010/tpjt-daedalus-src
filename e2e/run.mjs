@@ -65,7 +65,7 @@ try {
       await page.getByLabel('개인 키 파일').fill(key)
       if (jump) await page.getByLabel('점프 호스트').selectOption({ label: jump })
       await page.getByLabel('그룹').fill('운영')
-      await page.getByLabel('태그').fill('seoul')
+      await page.getByLabel('태그', { exact: true }).fill('seoul')
       if (jump) await shot('host-form')
       await button('저장').click()
       await page.getByRole('article').filter({ hasText: label }).waitFor()
@@ -133,7 +133,7 @@ try {
       assert.ok(Math.abs(b.x + b.width / 2 - area.x - x) <= 10 && Math.abs(b.y + b.height / 2 - area.y - y) <= 10, `${label} 위치`)
     }
     assert.equal(docNode('app-01').data.hostId, hostId('app-01'))
-    assert.equal(await page.locator('.react-flow__node .dot.connected').count(), 2) // 접속 상태가 그림에 보인다
+    await poll(async () => (await page.locator('.react-flow__node .dot.up').count()) === 3, '그림에 보이는 호스트 상태')
   })
 
   await step('가장자리를 끌어 선을 잇고 속성을 바꾼다', async () => {

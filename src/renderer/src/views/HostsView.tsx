@@ -1,4 +1,4 @@
-import { ArrowDownUp, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Download, FileDown, FileUp, FolderSync, Pencil, Plus, RefreshCw, Search, SquareTerminal } from 'lucide-react'
+import { ArrowDownUp, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Download, FileDown, FileUp, FolderSync, Pencil, Plus, RefreshCw, Search, SquareTerminal, Tag } from 'lucide-react'
 import { useEffect, useMemo, useState, type ReactNode, useRef } from 'react'
 import { flushSync } from 'react-dom'
 import { osOf, type ConfigCandidate, type HostInput, type HostView, type SetupPreview, type Color } from '../../../shared/types'
@@ -8,11 +8,27 @@ import { byGroup } from '../order'
 import { AuthFields, AuthSelect, secretInput, type AuthFieldsValue } from './AuthsView'
 import { groupAreas, UNASSIGNED, type Area } from '../topology/graph'
 import { dragItem, dropItem, Grip, OrderMenu, type Sortable } from './Sortable'
-import { Drawer, Field, Modal, Popover, StatusDot, StatusText } from '../ui'
+import { Drawer, Field, Modal, Popover, StatusDot } from '../ui'
 
 export const matchHost = (h: HostView, query: string): boolean => {
   const q = query.trim().toLowerCase()
   return !q || [h.label, h.address, h.username, h.group ?? '', osOf(h) ?? '', h.memo ?? '', ...h.tags].some((t) => t.toLowerCase().includes(q))
+}
+
+/** 쓰고 있는 태그를 눌러 호스트를 거른다. 여러 개를 고르면 모두 가진 호스트만 남는다. */
+function TagFilter({ tags, picked, found, onChange }: { tags: string[]; picked: string[]; /** 지금 조건에 맞는 호스트. 태그마다 더 골랐을 때 남을 수를 보여준다. */ found: HostView[]; onChange(picked: string[]): void }) {
+  if (!tags.length) return null
+  return (
+    <div className="tag-filter" role="group" aria-label="태그로 거르기">
+      <Tag size={14} aria-hidden />
+      {tags.map((t) => {
+        const on = picked.includes(t)
+        const count = found.filter((h) => h.tags.includes(t)).length
+        return <button key={t} type="button" aria-pressed={on} disabled={!on && !count} onClick={() => onChange(on ? picked.filter((x) => x !== t) : [...picked, t])}>{t} <span className="count">{count}</span></button>
+      })}
+      {!!picked.length && <button type="button" className="link" onClick={() => onChange([])}>선택 해제</button>}
+    </div>
+  )
 }
 
 function HealthControl() {
@@ -90,7 +106,12 @@ export function HostsView() {
   const [query, setQuery] = useState('')
   const [editing, setEditing] = useState<HostView | 'new' | null>(null)
   const editingId = editing && editing !== 'new' ? editing.id : undefined
-  const groups = useMemo(() => byGroup(hosts.filter((h) => matchHost(h, query)), hostGroups, order), [hosts, hostGroups, order, query])
+  const [pickedTags, setPickedTags] = useState<string[]>([])
+  const tags = useMemo(() => [...new Set(hosts.flatMap((h) => h.tags))].sort((a, b) => a.localeCompare(b, 'ko')), [hosts])
+  // 고른 뒤에 없어진 태그는 조건에서 뺀다.
+  const picked = useMemo(() => pickedTags.filter((t) => tags.includes(t)), [pickedTags, tags])
+  const found = useMemo(() => hosts.filter((h) => matchHost(h, query) && picked.every((t) => h.tags.includes(t))), [hosts, query, picked])
+  const groups = useMemo(() => byGroup(found, hostGroups, order), [found, hostGroups, order])
   const manual = order === 'manual'
   const colorOf = (name: string): string => colorHex(hostGroups.find((g) => g.name === name)?.color ?? 'slate')
   const areasOf = (name: string, list: HostView[]): ReturnType<typeof groupAreas> =>
@@ -101,7 +122,7 @@ export function HostsView() {
   useEffect(() => localStorage.setItem('foldedHostGroups', JSON.stringify([...folded])), [folded])
   const idOf = (name: string): string => hostGroups.find((g) => g.name === name)?.id ?? name
   // 찾는 동안에는 결과가 숨지 않게 모두 펼쳐 보인다.
-  const searching = !!query.trim()
+  const searching = !!query.trim() || !!picked.length
   const titled = groups.length > 1 || !!groups[0]?.[0]
   const allFolded = groups.every(([name]) => folded.has(idOf(name)))
   const toggle = (id: string): void => {
@@ -133,13 +154,14 @@ export function HostsView() {
           <TransferMenu />
           <button className="primary" onClick={() => setEditing('new')}><Plus size={15} /> 호스트 추가</button>
         </div>
+        <TagFilter tags={tags} picked={picked} found={found} onChange={setPickedTags} />
         {!hosts.length && (
           <div className="empty">
             <h2>등록된 호스트가 없습니다</h2>
             <p>서버를 직접 추가하거나, 이미 쓰고 있는 ~/.ssh/config나 다른 환경에서 내보낸 설정 파일에서 가져오세요.</p>
           </div>
         )}
-        {!!hosts.length && !groups.length && <p className="muted">"{query}"에 맞는 호스트가 없습니다.</p>}
+        {!!hosts.length && !groups.length && <p className="muted">{[query.trim() && `"${query}"`, picked.length && `태그 ${picked.join(', ')}`].filter(Boolean).join(', ')}에 맞는 호스트가 없습니다.</p>}
         {groups.map(([name, list]) => {
           const id = idOf(name)
           const isOpen = !titled || searching || !folded.has(id)
@@ -162,7 +184,7 @@ export function HostsView() {
               return (
               <article key={h.id} {...dragItem(place)} {...dropItem(place, 'x')} className="card" data-host-id={h.id} aria-current={h.id === editingId || undefined} onDoubleClick={() => openTerminal(h.id)}>
                 <div className="card-main">
-                  <div className="card-title"><StatusDot hostId={h.id} /><b>{h.label}</b><Tags tags={h.tags} /><StatusText hostId={h.id} /></div>
+                  <div className="card-title"><StatusDot hostId={h.id} /><b>{h.label}</b><Tags tags={h.tags} /></div>
                   <code>{hostAddress(h)}</code>
                   {osOf(h) && <span className="os ellipsis" title={osOf(h)}>{osOf(h)}</span>}
                   {h.jumpHostId && <div className="tags"><span className="tag via">{labels.get(h.jumpHostId)} 경유</span></div>}
@@ -225,27 +247,35 @@ export function HostForm({ host, onClose }: { host?: HostView; onClose(): void }
   return (
     <Drawer title={host ? '호스트 편집' : '호스트 추가'} subject={host && <><b>{host.label}</b><code>{hostAddress(host)}</code></>} onClose={onClose}>
       <form className="drawer-body" onSubmit={(e) => (e.preventDefault(), void save(false))}>
-        <Field label="주소"><input autoFocus={!host} spellCheck={false} placeholder="10.0.0.5 또는 server.example.com" value={f.address} onChange={(e) => put({ address: e.target.value })} /></Field>
-        <AuthSelect value={f.authId} onChange={(authId) => put({ authId })} />
-        <div className="row">
+        <fieldset>
+          <legend>서버</legend>
+          <div className="row">
+            <Field label="주소"><input autoFocus={!host} spellCheck={false} placeholder="10.0.0.5 또는 도메인" value={f.address} onChange={(e) => put({ address: e.target.value })} /></Field>
+            <div className="narrow"><Field label="포트"><input inputMode="numeric" value={f.port} onChange={(e) => put({ port: e.target.value })} /></Field></div>
+          </div>
+          <Field label="점프 호스트" hint="선택한 호스트를 거쳐 접속합니다.">
+            <select value={f.jumpHostId} onChange={(e) => put({ jumpHostId: e.target.value })}>
+              <option value="">사용 안 함</option>
+              {hosts.filter((h) => h.id !== host?.id).map((h) => <option key={h.id} value={h.id}>{h.label}</option>)}
+            </select>
+          </Field>
+        </fieldset>
+        <fieldset>
+          <legend>로그인</legend>
+          <AuthSelect value={f.authId} onChange={(authId) => put({ authId })} />
           <Field label="사용자 이름"><input spellCheck={false} disabled={!!template?.username} title={template?.username && '인증 템플릿에서 정한 이름입니다'} value={template?.username ?? f.username} onChange={(e) => put({ username: e.target.value })} /></Field>
-          <div className="narrow"><Field label="포트"><input inputMode="numeric" value={f.port} onChange={(e) => put({ port: e.target.value })} /></Field></div>
-        </div>
-        <Field label="표시 이름" hint="비워 두면 주소를 사용합니다."><input value={f.label} onChange={(e) => put({ label: e.target.value })} /></Field>
-
-        {!template && <AuthFields value={f} stored={host} onChange={put} />}
-        <Field label="점프 호스트" hint="선택한 호스트를 거쳐 접속합니다.">
-          <select value={f.jumpHostId} onChange={(e) => put({ jumpHostId: e.target.value })}>
-            <option value="">사용 안 함</option>
-            {hosts.filter((h) => h.id !== host?.id).map((h) => <option key={h.id} value={h.id}>{h.label}</option>)}
-          </select>
-        </Field>
-        <Field label="그룹" hint="없는 이름을 쓰면 새 그룹이 만들어집니다."><input list="host-groups" value={f.group} onChange={(e) => put({ group: e.target.value })} /></Field>
-        <datalist id="host-groups">{hostGroups.map((g) => <option key={g.id} value={g.name} />)}</datalist>
-        <Field label="OS" hint="비워 두면 접속할 때 서버에서 알아내 채웁니다."><input value={f.os} placeholder={host?.osDetected ?? '예: Ubuntu 24.04 LTS'} onChange={(e) => put({ os: e.target.value })} /></Field>
-        <Field label="태그" hint="쉼표로 구분합니다."><input value={f.tags} onChange={(e) => put({ tags: e.target.value })} /></Field>
-        <Field label="메모" hint="암호화하지 않고 저장하며 내보낸 파일에도 들어갑니다. 비밀번호는 적지 마세요."><textarea rows={4} placeholder="예: 담당자, 용도, 점검 시간" style={memoStyle(f.memoColor)} value={f.memo} onChange={(e) => put({ memo: e.target.value })} /></Field>
-        <MemoColor value={f.memoColor} used={customColors(hosts.map((h) => h.memoColor))} onChange={(memoColor) => put({ memoColor })} />
+          {!template && <AuthFields value={f} stored={host} onChange={put} />}
+        </fieldset>
+        <fieldset>
+          <legend>표시와 분류</legend>
+          <Field label="표시 이름" hint="비워 두면 주소를 사용합니다."><input value={f.label} onChange={(e) => put({ label: e.target.value })} /></Field>
+          <Field label="그룹" hint="없는 이름을 쓰면 새 그룹이 만들어집니다."><input list="host-groups" value={f.group} onChange={(e) => put({ group: e.target.value })} /></Field>
+          <datalist id="host-groups">{hostGroups.map((g) => <option key={g.id} value={g.name} />)}</datalist>
+          <Field label="태그" hint="쉼표로 구분합니다."><input value={f.tags} onChange={(e) => put({ tags: e.target.value })} /></Field>
+          <Field label="OS" hint="비워 두면 접속할 때 서버에서 알아내 채웁니다."><input value={f.os} placeholder={host?.osDetected ?? '예: Ubuntu 24.04 LTS'} onChange={(e) => put({ os: e.target.value })} /></Field>
+          <Field label="메모" hint="암호화하지 않고 저장하며 내보낸 파일에도 들어갑니다. 비밀번호는 적지 마세요."><textarea rows={4} placeholder="예: 담당자, 용도, 점검 시간" style={memoStyle(f.memoColor)} value={f.memo} onChange={(e) => put({ memo: e.target.value })} /></Field>
+          <MemoColor value={f.memoColor} used={customColors(hosts.map((h) => h.memoColor))} onChange={(memoColor) => put({ memoColor })} />
+        </fieldset>
 
         {error && <p className="error-text" role="alert">{error}</p>}
         <footer>

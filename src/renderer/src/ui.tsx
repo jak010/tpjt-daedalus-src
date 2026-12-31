@@ -82,28 +82,19 @@ export function Popover({ label, trigger, disabled, wide, children }: { label: s
 }
 
 function describe(conn: ConnState, health?: Health): { kind: string; text: string; detail: string } {
-  if (conn === 'connected') return { kind: 'connected', text: '연결됨', detail: '접속해 있습니다' }
-  if (conn === 'connecting') return { kind: 'connecting', text: '연결 중', detail: '접속하는 중입니다' }
-  if (health?.state === 'up') return { kind: 'up', text: '응답함', detail: `SSH 포트가 응답합니다 (${health.ms}ms)` }
+  // 접속해 있으면 확인할 수 없는 호스트라도 살아 있는 것이다.
+  if (conn === 'connected') return { kind: 'up', text: '살아있음', detail: '접속해 있습니다' }
+  if (health?.state === 'up') return { kind: 'up', text: '살아있음', detail: `SSH 포트가 응답합니다 (${health.ms}ms)` }
   if (health?.state === 'down') return { kind: 'failed', text: '응답 없음', detail: health.reason ?? '' }
-  return { kind: 'idle', text: '확인 안 됨', detail: health?.reason ?? '아직 상태를 확인하지 않았습니다' }
-}
-const useStatus = (hostId: string): ReturnType<typeof describe> => {
-  const conn = useApp((s) => s.connections[hostId] ?? 'idle')
-  const health = useApp((s) => s.health[hostId])
-  return describe(conn, health)
+  return { kind: 'unknown', text: '확인 안 됨', detail: health?.reason ?? '아직 상태를 확인하지 않았습니다' }
 }
 
-/** 접속 상태와 서버의 응답 여부. 색을 구분하기 어려워도 알 수 있게 모양과 설명을 함께 쓴다. */
+/** 서버가 살아 있는지. 접속 여부는 구분하지 않는다. 글자 없이 점으로만 나타내고, 설명은 마우스를 올리면 보여준다. */
 export function StatusDot({ hostId }: { hostId: string }) {
-  const { kind, text, detail } = useStatus(hostId)
+  const conn = useApp((s) => s.connections[hostId] ?? 'idle')
+  const health = useApp((s) => s.health[hostId])
+  const { kind, text, detail } = describe(conn, health)
   return <span className={`dot ${kind}`} title={`${text}: ${detail}`} role="img" aria-label={text} />
-}
-/** 정상 응답은 점만으로 알 수 있어 글자를 생략한다. 점이 서로 비슷한 나머지 상태는 글자로 구분한다. */
-export function StatusText({ hostId }: { hostId: string }) {
-  const { kind, text, detail } = useStatus(hostId)
-  if (kind === 'up') return null
-  return <span className={`status-text ${kind}`} title={detail}>{text}</span>
 }
 
 export function Overlays() {
