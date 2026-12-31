@@ -8,6 +8,8 @@ export interface Host {
   username: string
   auth: AuthKind
   keyPath?: string
+  /** 연결한 인증 템플릿. 있으면 username, auth, keyPath는 템플릿에서 베껴 온 값이다. */
+  authId?: string
   jumpHostId?: string
   group?: string
   tags: string[]
@@ -17,6 +19,8 @@ export interface Host {
   osDetected?: string
   /** 자유롭게 적는 메모. 암호화하지 않으며 내보낸 파일에도 들어간다. */
   memo?: string
+  /** 메모 글자색. 없으면 기본색 */
+  memoColor?: Color
   createdAt: number
   lastConnectedAt?: number
 }
@@ -34,6 +38,35 @@ export interface HostInput extends Omit<Host, 'id' | 'createdAt' | 'lastConnecte
   /** undefined: 유지, null: 삭제, string: 교체 */
   password?: string | null
   passphrase?: string | null
+}
+
+/** 여러 호스트가 함께 쓰는 인증 정보. 고치면 연결된 호스트에 모두 반영된다. */
+export interface AuthTemplate {
+  id: string
+  name: string
+  /** 없으면 호스트마다 정한 사용자 이름을 쓴다. */
+  username?: string
+  auth: AuthKind
+  keyPath?: string
+}
+export interface AuthTemplateView extends AuthTemplate {
+  hasPassword: boolean
+  hasPassphrase: boolean
+}
+export interface AuthTemplateInput extends Omit<AuthTemplate, 'id'> {
+  id?: string
+  /** undefined: 유지, null: 삭제, string: 교체 */
+  password?: string | null
+  passphrase?: string | null
+}
+
+/** 호스트와 그룹을 늘어놓는 방식. manual이면 저장된 배열의 순서를 따른다. */
+export type Order = 'name' | 'manual'
+export interface OrderInput {
+  order?: Order
+  /** 새 순서로 늘어놓은 id */
+  hosts?: string[]
+  groups?: string[]
 }
 
 /** 호스트 그룹. 호스트는 고유한 그룹 이름(Host.group)으로 소속을 나타낸다. */
@@ -98,6 +131,8 @@ export type EdgeStyle = {
   line: 'solid' | 'dashed'
   arrow: 'none' | 'end' | 'both'
   path: 'curve' | 'step' | 'straight'
+  /** 정렬한 직각 선이 꺾이는 자리. 있으면 배치가 바뀔 때 길을 다시 정한다. */
+  bend?: number
   color: Color
 }
 export interface TopoEdge {
@@ -182,12 +217,14 @@ export interface ConfigCandidate {
 }
 
 /** 설정 파일을 적용하면 더해지거나 바뀌는 항목의 수 */
-export type SetupCounts = Record<'hosts' | 'groups' | 'topologies' | 'forwards', { add: number; update: number }>
+export type SetupCounts = Record<'hosts' | 'groups' | 'auths' | 'topologies' | 'forwards', { add: number; update: number }>
 export interface SetupPreview {
   file: string
   counts: SetupCounts
   /** 비밀번호를 다시 입력해야 하는 호스트의 이름 */
   needPassword: string[]
+  /** 저장된 비밀번호가 다른 서버로 가지 않도록 인증 템플릿과의 연결을 푼 호스트의 이름 */
+  unlinked: string[]
   /** 이 컴퓨터에 개인 키 파일이 없는 호스트의 이름 */
   missingKey: string[]
 }
@@ -210,6 +247,8 @@ export type Prompt =
       message?: string
       fields: { label: string; echo: boolean }[]
       canRemember: boolean
+      /** 기억하면 여러 호스트가 함께 쓰게 되는 인증 템플릿의 이름 */
+      rememberIn?: string
     }
 export interface PromptReply {
   values: string[]

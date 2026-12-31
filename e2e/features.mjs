@@ -42,7 +42,11 @@ let { app, page } = await launch()
 const button = (name, scope = page) => scope.getByRole('button', { name, exact: true })
 const row = (name) => page.locator(`[data-group-row="${name}"]`)
 const card = (name) => page.getByRole('article').filter({ has: page.getByText(name, { exact: true }) })
-const status = (scope, text) => scope.locator('.status-text', { hasText: text }).waitFor()
+/** 정상 응답은 점으로만, 나머지 상태는 글자로도 보여준다. */
+const status = async (scope, text) => {
+  await scope.locator(`.dot[aria-label="${text}"]`).waitFor()
+  assert.equal(await scope.locator('.status-text', { hasText: text }).count(), text === '응답함' ? 0 : 1)
+}
 const shot = (name) => page.screenshot({ path: join(shots, `feat-${name}.png`) })
 let failed = 0
 const check = async (name, fn) => {

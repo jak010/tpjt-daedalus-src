@@ -12,7 +12,7 @@ import { readSetup, writeSetup, type Setup } from './setup'
 import { listLocal, Sftp } from './sftp'
 import { Connections, expandHome, friendlyError } from './ssh'
 import { importConfig, scanConfig } from './sshconfig'
-import { importFromOldName, Store } from './store'
+import { importFromOldName, secretOwner, Store } from './store'
 import { Terminals } from './terminals'
 
 if (process.env.DAEDALUS_USER_DATA) app.setPath('userData', process.env.DAEDALUS_USER_DATA)
@@ -111,6 +111,8 @@ void app.whenReady().then(() => {
     bootstrap: async () => ({
       hosts: store.hosts(),
       groups: store.groups(),
+      auths: store.auths(),
+      order: store.order(),
       topologies: store.topologies(),
       forwards: store.forwards(),
       forwardStatus: forwards.statuses(),
@@ -126,7 +128,7 @@ void app.whenReady().then(() => {
       conns.invalidate(host.id)
       return host
     },
-    hostMemo: async (id, memo) => store.setMemo(id, memo),
+    hostMemo: async (id, memo, color) => store.setMemo(id, memo, color),
     hostDelete: async (id) => {
       forwards.stopForHost(id)
       store.deleteHost(id)
@@ -135,6 +137,12 @@ void app.whenReady().then(() => {
     groupsList: async () => store.groups(),
     groupSave: async (input) => store.saveGroup(input),
     groupDelete: async (id) => store.deleteGroup(id),
+    authsList: async () => store.auths(),
+    authSave: async (input) => {
+      for (const id of store.saveAuth(input)) conns.invalidate(id)
+    },
+    authDelete: async (id) => store.deleteAuth(id),
+    orderSave: async (input) => store.saveOrder(input),
     hostTest: async (id) => (await conns.acquire(id)).release(),
     configScan: async () => {
       const labels = new Set(store.hosts().map((h) => h.label))
@@ -166,14 +174,15 @@ void app.whenReady().then(() => {
       if (!file) return null
       if ((await stat(file)).size > 20 * 1024 * 1024) throw new Error('파일이 너무 큽니다.')
       const setup = readSetup(await readFile(file, 'utf8'))
-      const { next, counts } = store.planSetup(setup)
+      const { next, counts, unlinked } = store.planSetup(setup)
       picked = setup
       const same = new Set(setup.hosts.map((h) => `${h.label}\0${h.address}\0${h.port}\0${h.username}`))
       const affected = next.hosts.filter((h) => same.has(`${h.label}\0${h.address}\0${h.port}\0${h.username}`))
       return {
         file: basename(file),
         counts,
-        needPassword: affected.filter((h) => h.auth === 'password' && !next.secrets[h.id]?.password).map((h) => h.label),
+        needPassword: affected.filter((h) => h.auth === 'password' && !next.secrets[secretOwner(next.auths, h, 'password')]?.password).map((h) => h.label),
+        unlinked,
         missingKey: affected.filter((h) => h.auth === 'key' && !existsSync(expandHome(h.keyPath ?? ''))).map((h) => h.label)
       }
     },

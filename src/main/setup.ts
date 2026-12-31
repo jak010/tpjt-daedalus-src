@@ -1,10 +1,12 @@
 import { homedir } from 'node:os'
-import type { Forward, Host, HostGroup, ShapeIcon, Topology } from '../shared/types'
+import type { AuthTemplate, Forward, Host, HostGroup, Order, ShapeIcon, Topology } from '../shared/types'
 
 /** 다른 환경으로 옮길 수 있는 설정. 비밀번호와 신뢰한 호스트 키는 담지 않는다. */
 export interface Setup {
   hosts: Host[]
   groups: HostGroup[]
+  auths: AuthTemplate[]
+  order?: Order
   topologies: Topology[]
   forwards: Forward[]
 }
@@ -17,7 +19,8 @@ const portable = (path: string, home: string): string => (path.startsWith(`${hom
 
 export function writeSetup(setup: Setup, home = homedir()): string {
   const hosts = setup.hosts.map(({ lastConnectedAt: _last, ...h }) => ({ ...h, keyPath: h.keyPath && portable(h.keyPath, home) }))
-  return JSON.stringify({ format: FORMAT, version: 1, exportedAt: new Date().toISOString(), hosts, groups: setup.groups, topologies: setup.topologies, forwards: setup.forwards }, null, 2)
+  const auths = setup.auths.map((a) => ({ ...a, keyPath: a.keyPath && portable(a.keyPath, home) }))
+  return JSON.stringify({ format: FORMAT, version: 1, exportedAt: new Date().toISOString(), hosts, groups: setup.groups, auths, order: setup.order, topologies: setup.topologies, forwards: setup.forwards }, null, 2)
 }
 
 type Raw = Record<string, unknown>
@@ -51,19 +54,33 @@ export function readSetup(text: string): Setup {
   const unique = <T extends { id: string }>(items: T[], where: string): T[] => (new Set(items.map((i) => i.id)).size === items.length ? items : fail(`${where}의 id가 겹칩니다`))
   const strings = (value: unknown, where: string): string[] => (Array.isArray(value) ? value.map((v) => str(v, where)) : value === undefined ? [] : fail(where))
 
+  // 인증 템플릿이 생기기 전에 내보낸 파일에는 없다.
+  const auths = unique(list(root.auths ?? [], 'auths').map((a, i): AuthTemplate => {
+    const at = `인증 템플릿 ${i + 1}`
+    const auth = one(a.auth, ['auto', 'password', 'key'] as const, `${at}의 인증 방식`)
+    return {
+      id: id(a.id, `${at}의 id`), name: str(a.name, `${at}의 이름`).trim(), username: opt(a.username, `${at}의 사용자 이름`)?.trim(),
+      auth, keyPath: auth === 'key' ? str(a.keyPath, `${at}의 개인 키 경로`) : undefined
+    }
+  }), '인증 템플릿')
+  if (new Set(auths.map((a) => a.name)).size !== auths.length) fail('인증 템플릿 이름이 겹칩니다')
+
   const hosts = unique(list(root.hosts, 'hosts').map((h, i): Host => {
     const at = `호스트 ${i + 1}`
     const auth = one(h.auth, ['auto', 'password', 'key'] as const, `${at}의 인증 방식`)
     return {
       id: id(h.id, `${at}의 id`), label: str(h.label, `${at}의 이름`), address: str(h.address, `${at}의 주소`).trim(), port: port(h.port, `${at}의 포트`),
       username: str(h.username, `${at}의 사용자 이름`).trim(), auth, keyPath: auth === 'key' ? str(h.keyPath, `${at}의 개인 키 경로`) : undefined,
-      jumpHostId: opt(h.jumpHostId, `${at}의 점프 호스트`), group: opt(h.group, `${at}의 그룹`)?.trim(), tags: strings(h.tags, `${at}의 태그`),
-      os: opt(h.os, `${at}의 OS`), osDetected: opt(h.osDetected, `${at}의 OS`), memo: opt(h.memo, `${at}의 메모`),
+      authId: opt(h.authId, `${at}의 인증 템플릿`), jumpHostId: opt(h.jumpHostId, `${at}의 점프 호스트`), group: opt(h.group, `${at}의 그룹`)?.trim(), tags: strings(h.tags, `${at}의 태그`),
+      os: opt(h.os, `${at}의 OS`), osDetected: opt(h.osDetected, `${at}의 OS`), memo: opt(h.memo, `${at}의 메모`), memoColor: opt(h.memoColor, `${at}의 메모 색`),
       createdAt: optNum(h.createdAt, `${at}의 생성 시각`) ?? Date.now()
     }
   }), '호스트')
   const hostIds = new Set(hosts.map((h) => h.id))
   for (const h of hosts) if (h.jumpHostId && !hostIds.has(h.jumpHostId)) fail(`"${h.label}"의 점프 호스트가 파일에 없습니다`)
+
+  const authIds = new Set(auths.map((a) => a.id))
+  for (const h of hosts) if (h.authId && !authIds.has(h.authId)) fail(`"${h.label}"의 인증 템플릿이 파일에 없습니다`)
 
   const groups = unique(list(root.groups, 'groups').map((g, i): HostGroup => {
     const at = `그룹 ${i + 1}`
@@ -115,12 +132,13 @@ export function readSetup(text: string): Setup {
         data: {
           label: text_(data.label ?? '', `${at}의 연결선 이름`), line: one(data.line ?? 'solid', ['solid', 'dashed'] as const, `${at}의 연결선`),
           arrow: one(data.arrow ?? 'none', ['none', 'end', 'both'] as const, `${at}의 연결선`), path: one(data.path ?? 'curve', ['curve', 'step', 'straight'] as const, `${at}의 연결선`),
-          color: opt(data.color, `${at}의 연결선 색`) ?? 'slate'
+          bend: optNum(data.bend, `${at}의 연결선`), color: opt(data.color, `${at}의 연결선 색`) ?? 'slate'
         }
       }
     }), `${at}의 연결선`)
     return { id: id(t.id, `${at}의 id`), name: str(t.name, `${at}의 이름`), groupIds: strings(t.groupIds, `${at}의 그룹`), nodes, edges, updatedAt: optNum(t.updatedAt, `${at}의 수정 시각`) ?? Date.now() }
   }), '토폴로지')
 
-  return { hosts, groups, topologies, forwards }
+  const order = root.order === undefined ? undefined : one(root.order, ['name', 'manual'] as const, '정렬 방식')
+  return { hosts, groups, auths, order, topologies, forwards }
 }

@@ -1,11 +1,14 @@
 import type {
-  AppEvent, ConfigCandidate, ConnState, Forward, ForwardInput, ForwardStatus, HostGroup, HostGroupInput, HostInput, HostView,
+  AuthTemplateInput, AuthTemplateView, Color, Order, OrderInput, AppEvent, ConfigCandidate, ConnState, Forward, ForwardInput, ForwardStatus, HostGroup, HostGroupInput, HostInput, HostView,
   KnownHost, Listing, PromptReply, SetupPreview, Topology
 } from './types'
 
 export interface Bootstrap {
   hosts: HostView[]
   groups: HostGroup[]
+  auths: AuthTemplateView[]
+  /** 한 번도 고르지 않았으면 undefined */
+  order?: Order
   topologies: Topology[]
   forwards: Forward[]
   forwardStatus: ForwardStatus[]
@@ -22,11 +25,16 @@ export interface Invokes {
   hostsList(): Promise<HostView[]>
   hostSave(input: HostInput): Promise<HostView>
   /** 메모만 바꾼다. 맺어 둔 연결은 그대로 쓴다. */
-  hostMemo(id: string, memo: string): Promise<void>
+  hostMemo(id: string, memo: string, color?: Color): Promise<void>
   hostDelete(id: string): Promise<void>
   groupsList(): Promise<HostGroup[]>
   groupSave(input: HostGroupInput): Promise<HostGroup>
   groupDelete(id: string): Promise<void>
+  authsList(): Promise<AuthTemplateView[]>
+  authSave(input: AuthTemplateInput): Promise<void>
+  /** 연결된 호스트에는 지금의 인증 정보를 남긴다. */
+  authDelete(id: string): Promise<void>
+  orderSave(input: OrderInput): Promise<void>
   hostTest(id: string): Promise<void>
   configScan(): Promise<ConfigCandidate[]>
   configImport(aliases: string[]): Promise<number>
@@ -70,7 +78,7 @@ export interface Invokes {
 }
 
 export const METHODS: (keyof Invokes)[] = [
-  'bootstrap', 'hostsList', 'hostSave', 'hostMemo', 'hostDelete', 'hostTest', 'groupsList', 'groupSave', 'groupDelete', 'configScan', 'configImport', 'pickKeyFile', 'setupExport', 'setupPick', 'setupApply',
+  'bootstrap', 'hostsList', 'hostSave', 'hostMemo', 'hostDelete', 'hostTest', 'groupsList', 'groupSave', 'groupDelete', 'authsList', 'authSave', 'authDelete', 'orderSave', 'configScan', 'configImport', 'pickKeyFile', 'setupExport', 'setupPick', 'setupApply',
   'topologySave', 'topologyDelete', 'imageSave', 'zoomSet', 'healthCheck', 'knownHostsList', 'knownHostDelete',
   'termOpen', 'termWrite', 'termResize', 'termAck', 'termClose', 'promptReply', 'localList',
   'sftpOpen', 'sftpClose', 'sftpList', 'sftpMkdir', 'sftpRename', 'sftpDelete', 'sftpUpload', 'sftpDownload',

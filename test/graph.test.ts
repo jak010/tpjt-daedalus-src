@@ -1,10 +1,10 @@
 import { expect, test } from 'vitest'
 import {
-  absolute, addHost, addHostGroup, addHostInto, addMissingHosts, adopt, areaSources, arrange, buildFromGroups, gapsAround, groupHosts, groupNodes, growAround, reparent, settleIn, snapNodes, toDocument, ungroup, type FlowNode
+  absolute, addHost, addHostGroup, addHostInto, addMissingHosts, adopt, fitHosts, areaSources, arrange, buildFromGroups, gapsAround, groupHosts, groupNodes, growAround, reparent, settleIn, snapNodes, toDocument, ungroup, type FlowNode
 } from '../src/renderer/src/topology/graph'
 import type { HostView, Topology } from '../src/shared/types'
 
-const host = (id: string) => ({ id, label: id }) as HostView
+const host = (id: string) => ({ id, label: id, username: 'root', address: '10.0.0.1' }) as HostView
 const h = (id: string, x: number, y: number, parentId?: string): FlowNode => ({
   id, type: 'host', position: { x, y }, parentId, width: 200, height: 60, data: { hostId: id, label: id }
 })
@@ -199,4 +199,23 @@ test('어긋나게 나란히 놓은 호스트는 한 줄로, 아래에 놓은 �
   const at = (x: number, y: number) => get(arrange([g('G', 0, 0, 600, 300), h('a', 26, 47, 'G'), h('b', x, y, 'G')], ['G']), 'b').position
   expect(at(300, 90).y).toBe(40)
   expect(at(40, 100).y).toBeGreaterThan(100)
+})
+
+test('접속 정보가 길면 카드 폭을 격자 단위로 늘리고, 오른쪽 항목과 상자를 그만큼 옮긴다', () => {
+  const H = [
+    { id: 'a', username: 'root', address: '10.0.0.5' }, { id: 'long', username: 'administrator', address: '203.0.113.101' },
+    { id: 'b', username: 'root', address: '10.0.0.6' }, { id: 'c', username: 'root', address: '10.0.0.7' }, { id: 'out', username: 'root', address: '10.0.0.8' }
+  ]
+  const nodes = [g('G', 0, 0, 500, 220), h('a', 20, 40, 'G'), h('long', 20, 140, 'G'), h('b', 280, 40, 'G'), h('c', 280, 140, 'G'), h('out', 560, 40)]
+  const next = fitHosts(nodes, H)
+  const by = get(next, 'long').width! - 200
+  expect(by).toBeGreaterThan(0)
+  expect(by % 40).toBe(0)
+  expect([get(next, 'b').position.x, get(next, 'c').position.x]).toEqual([280 + by, 280 + by]) // 같은 열은 함께 움직인다
+  expect([get(next, 'a').position.x, get(next, 'a').width]).toEqual([20, 200])
+  expect(get(next, 'G').width).toBe(500 + by)
+  expect(get(next, 'out').position.x).toBe(560 + by)
+  expect(fitHosts(next, H)).toBe(next) // 되풀이해도 더 움직이지 않는다
+  const back = fitHosts(next, H.map((x) => (x.id === 'long' ? { ...x, username: 'root' } : x)))
+  expect(back.map((n) => [n.position, n.width])).toEqual(nodes.map((n) => [n.position, n.width])) // 짧아지면 돌아온다
 })

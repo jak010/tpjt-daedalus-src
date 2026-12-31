@@ -1,10 +1,11 @@
-import { Boxes, Columns2, Eye, FolderSync, Minus, Network, Plus, Rows2, Server, ShieldCheck, Waypoints, X } from 'lucide-react'
+import { Boxes, Columns2, Eye, FolderSync, KeyRound, Minus, Network, Plus, Rows2, Server, ShieldCheck, Waypoints, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { osOf } from '../../shared/types'
 import { arrange, paneIds, type Rect } from './layout'
 import { activeTab, closePane, closeTab, focusPane, openTerminal, resizeSplit, splitActive, stepPane, stepZoom, ZOOMS, useApp, usePick, type TermTab, type View, type Where } from './store'
 import { TopologyView } from './topology/TopologyView'
 import { Modal, Overlays, Segmented, StatusDot } from './ui'
+import { AuthsView } from './views/AuthsView'
 import { ForwardsView } from './views/ForwardsView'
 import { GroupsView } from './views/GroupsView'
 import { HostsView } from './views/HostsView'
@@ -17,6 +18,7 @@ const NAV: [View, string, typeof Server][] = [
   ['groups', '그룹', Boxes],
   ['topology', '토폴로지', Network],
   ['forwards', '포트 포워딩', Waypoints],
+  ['auths', '인증 템플릿', KeyRound],
   ['known', '알려진 호스트', ShieldCheck]
 ]
 
@@ -94,6 +96,7 @@ export function App() {
           {view === 'groups' && <GroupsView />}
           {view === 'topology' && <TopologyView />}
           {view === 'forwards' && <ForwardsView />}
+          {view === 'auths' && <AuthsView />}
           {view === 'known' && <KnownHostsView />}
         </div>
         <div className="fill" hidden={active !== 'sftp'}><SftpView /></div>

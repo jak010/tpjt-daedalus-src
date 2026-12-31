@@ -1,17 +1,15 @@
-import { ArrowDownUp, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Download, FileDown, FileUp, FolderSync, KeyRound, Pencil, Plus, RefreshCw, Search, SquareTerminal } from 'lucide-react'
+import { ArrowDownUp, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Download, FileDown, FileUp, FolderSync, Pencil, Plus, RefreshCw, Search, SquareTerminal } from 'lucide-react'
 import { useEffect, useMemo, useState, type ReactNode, useRef } from 'react'
 import { flushSync } from 'react-dom'
-import { osOf, type ConfigCandidate, type HostInput, type HostView, type SetupPreview } from '../../../shared/types'
+import { osOf, type ConfigCandidate, type HostInput, type HostView, type SetupPreview, type Color } from '../../../shared/types'
 import { api, attempt, checkHealth, confirm, openSftp, openTerminal, reloadHosts, reloadSetup, setHealthOn, toast, useApp, usePick } from '../store'
-import { colorHex } from '../colors'
+import { colorHex, customColors, MemoColor, memoStyle } from '../colors'
+import { byGroup } from '../order'
+import { AuthFields, AuthSelect, secretInput, type AuthFieldsValue } from './AuthsView'
 import { groupAreas, UNASSIGNED, type Area } from '../topology/graph'
-import { Drawer, Field, Modal, Popover, Segmented, StatusDot, StatusText } from '../ui'
+import { dragItem, dropItem, Grip, OrderMenu, type Sortable } from './Sortable'
+import { Drawer, Field, Modal, Popover, StatusDot, StatusText } from '../ui'
 
-export const byGroup = (hosts: HostView[]): [string, HostView[]][] => {
-  const map = new Map<string, HostView[]>()
-  for (const h of [...hosts].sort((a, b) => a.label.localeCompare(b.label))) map.set(h.group ?? '', [...(map.get(h.group ?? '') ?? []), h])
-  return [...map].sort(([a], [b]) => (a === '' ? 1 : b === '' ? -1 : a.localeCompare(b)))
-}
 export const matchHost = (h: HostView, query: string): boolean => {
   const q = query.trim().toLowerCase()
   return !q || [h.label, h.address, h.username, h.group ?? '', osOf(h) ?? '', h.memo ?? '', ...h.tags].some((t) => t.toLowerCase().includes(q))
@@ -52,25 +50,28 @@ export function holdHost(id: string | undefined, change: () => void): void {
 }
 
 /** 묶음 상자와 묶이지 않은 카드를 한 격자에 놓아, 상자 옆에 남는 칸을 뒤의 것으로 채운다. */
-function Board({ areas, card }: { areas: { area?: Area; hosts: HostView[] }[]; card(h: HostView): ReactNode }) {
+function Board({ areas, card }: { areas: { area?: Area; hosts: HostView[] }[]; card(h: HostView, siblings: HostView[], area?: Area): ReactNode }) {
   return (
     <div className={areas.some((a) => a.area) ? 'cards board' : 'cards'}>
       {areas.map(({ area, hosts }) => area
-        ? <AreaBox key={area.id} area={area} count={hosts.length}><div className="cards">{hosts.map(card)}</div></AreaBox>
-        : hosts.map(card))}
+        ? <AreaBox key={area.id} area={area} count={hosts.length}><div className="cards">{hosts.map((h) => card(h, hosts, area))}</div></AreaBox>
+        : hosts.map((h) => card(h, hosts)))}
     </div>
   )
 }
 
+export const Tags = ({ tags }: { tags: string[] }) => tags.map((t) => <span key={t} className="tag">{t}</span>)
+
 export const hostAddress = (h: HostView): string => `${h.username}@${h.address}${h.port === 22 ? '' : `:${h.port}`}`
 
 /** 호스트 목록에서 공통으로 쓰는 버튼. 행의 더블클릭(접속)과 겹치지 않게 한다. */
-export function HostActions({ host, editing, onEdit }: { host: HostView; editing: boolean; onEdit(): void }) {
+export function HostActions({ host, editing, sort, onEdit }: { host: HostView; editing: boolean; sort?: Sortable; onEdit(): void }) {
   return (
     <div className="host-actions" onDoubleClick={(e) => e.stopPropagation()}>
       <button className="icon" data-tip={editing ? '편집 닫기' : '편집'} aria-label={`${host.label} 편집`} aria-pressed={editing} onClick={onEdit}><Pencil size={15} /></button>
       <button className="icon" data-tip="SFTP" aria-label={`${host.label} SFTP`} onClick={() => openSftp(host.id)}><FolderSync size={16} /></button>
       <button className="icon" data-tip="터미널" aria-label={`${host.label} 접속`} onClick={() => openTerminal(host.id)}><SquareTerminal size={16} /></button>
+      <Grip item={sort} label={host.label} />
     </div>
   )
 }
@@ -85,11 +86,12 @@ const loadFolded = (): Set<string> => {
 }
 
 export function HostsView() {
-  const { hosts, groups: hostGroups, topologies } = usePick('hosts', 'groups', 'topologies')
+  const { hosts, groups: hostGroups, topologies, order } = usePick('hosts', 'groups', 'topologies', 'order')
   const [query, setQuery] = useState('')
   const [editing, setEditing] = useState<HostView | 'new' | null>(null)
   const editingId = editing && editing !== 'new' ? editing.id : undefined
-  const groups = useMemo(() => byGroup(hosts.filter((h) => matchHost(h, query))), [hosts, query])
+  const groups = useMemo(() => byGroup(hosts.filter((h) => matchHost(h, query)), hostGroups, order), [hosts, hostGroups, order, query])
+  const manual = order === 'manual'
   const colorOf = (name: string): string => colorHex(hostGroups.find((g) => g.name === name)?.color ?? 'slate')
   const areasOf = (name: string, list: HostView[]): ReturnType<typeof groupAreas> =>
     groupAreas(list, hosts.filter((h) => (h.group ?? '') === name), topologies, hostGroups.find((g) => g.name === name)?.id)
@@ -126,6 +128,7 @@ export function HostsView() {
               {allFolded ? <ChevronsUpDown size={16} /> : <ChevronsDownUp size={16} />}
             </button>
           )}
+          {hosts.length > 1 && <OrderMenu />}
           <HealthControl />
           <TransferMenu />
           <button className="primary" onClick={() => setEditing('new')}><Plus size={15} /> 호스트 추가</button>
@@ -140,36 +143,37 @@ export function HostsView() {
         {groups.map(([name, list]) => {
           const id = idOf(name)
           const isOpen = !titled || searching || !folded.has(id)
+          const named = groups.flatMap(([n]) => (n ? [idOf(n)] : []))
+          const sort: Sortable | undefined = manual && name && named.length > 1 ? { kind: 'groups', id, scope: '', siblings: named } : undefined
           return (
-          <section key={name}>
+          <section key={name} {...dropItem(sort, 'y')}>
             {titled && (
-              <h3>
+              <h3 className="sort-head" {...dragItem(sort)}>
                 <button className="fold-toggle host-fold" aria-expanded={isOpen} disabled={searching} onClick={() => toggle(id)}>
                   <ChevronRight size={15} className="chevron" />
                   {name && <span className="swatch" style={{ background: colorOf(name) }} />}
                   <span className="ellipsis">{name || '그룹 없음'}</span> <span className="count">{list.length}</span>
                 </button>
+                <Grip item={sort} label={`${name} 그룹`} />
               </h3>
             )}
-            {isOpen && <Board areas={areasOf(name, list)} card={(h) => (
-              <article key={h.id} className="card" data-host-id={h.id} aria-current={h.id === editingId || undefined} onDoubleClick={() => openTerminal(h.id)}>
+            {isOpen && <Board areas={areasOf(name, list)} card={(h, siblings, area) => {
+              const place: Sortable | undefined = manual && siblings.length > 1 ? { kind: 'hosts', id: h.id, scope: `${id}/${area?.id ?? ''}`, siblings: siblings.map((x) => x.id) } : undefined
+              return (
+              <article key={h.id} {...dragItem(place)} {...dropItem(place, 'x')} className="card" data-host-id={h.id} aria-current={h.id === editingId || undefined} onDoubleClick={() => openTerminal(h.id)}>
                 <div className="card-main">
-                  <div className="card-title"><StatusDot hostId={h.id} /><b>{h.label}</b><StatusText hostId={h.id} /></div>
+                  <div className="card-title"><StatusDot hostId={h.id} /><b>{h.label}</b><Tags tags={h.tags} /><StatusText hostId={h.id} /></div>
                   <code>{hostAddress(h)}</code>
                   {osOf(h) && <span className="os ellipsis" title={osOf(h)}>{osOf(h)}</span>}
-                  {(h.jumpHostId || !!h.tags.length) && (
-                    <div className="tags">
-                      {h.jumpHostId && <span className="tag via">{labels.get(h.jumpHostId)} 경유</span>}
-                      {h.tags.map((t) => <span key={t} className="tag">{t}</span>)}
-                    </div>
-                  )}
-                  {h.memo && <p className="memo" title={h.memo}>{h.memo}</p>}
+                  {h.jumpHostId && <div className="tags"><span className="tag via">{labels.get(h.jumpHostId)} 경유</span></div>}
+                  {h.memo && <p className="memo" style={memoStyle(h.memoColor)} title={h.memo}>{h.memo}</p>}
                 </div>
                 <div className="card-actions">
-                  <HostActions host={h} editing={h.id === editingId} onEdit={() => holdHost(h.id, () => setEditing(h.id === editingId ? null : h))} />
+                  <HostActions host={h} sort={place} editing={h.id === editingId} onEdit={() => holdHost(h.id, () => setEditing(h.id === editingId ? null : h))} />
                 </div>
               </article>
-            )} />}
+              )
+            }} />}
           </section>
           )
         })}
@@ -180,25 +184,22 @@ export function HostsView() {
 }
 
 export function HostForm({ host, onClose }: { host?: HostView; onClose(): void }) {
-  const { hosts, groups: hostGroups, canStoreSecrets, topologies, forwards } = usePick('hosts', 'groups', 'canStoreSecrets', 'topologies', 'forwards')
+  const { hosts, groups: hostGroups, auths, topologies, forwards } = usePick('hosts', 'groups', 'auths', 'topologies', 'forwards')
   const [f, setF] = useState({
     label: host?.label ?? '', address: host?.address ?? '', port: String(host?.port ?? 22), username: host?.username ?? '',
-    auth: host?.auth ?? ('auto' as const), keyPath: host?.keyPath ?? '', jumpHostId: host?.jumpHostId ?? '',
-    group: host?.group ?? '', tags: host?.tags.join(', ') ?? '', os: host?.os ?? '', memo: host?.memo ?? ''
-  } as { label: string; address: string; port: string; username: string; auth: HostView['auth']; keyPath: string; jumpHostId: string; group: string; tags: string; os: string; memo: string })
-  const [secret, setSecret] = useState('')
-  const [clear, setClear] = useState(false)
+    auth: host?.auth ?? ('auto' as const), keyPath: host?.keyPath ?? '', secret: '', clear: false, authId: host?.authId ?? '', jumpHostId: host?.jumpHostId ?? '',
+    group: host?.group ?? '', tags: host?.tags.join(', ') ?? '', os: host?.os ?? '', memo: host?.memo ?? '', memoColor: host?.memoColor
+  } as AuthFieldsValue & { label: string; address: string; port: string; username: string; authId: string; jumpHostId: string; group: string; tags: string; os: string; memo: string; memoColor?: Color })
   const [error, setError] = useState('')
   const put = (patch: Partial<typeof f>): void => setF({ ...f, ...patch })
 
-  const kind = f.auth === 'key' ? 'passphrase' : 'password'
-  const saved = !clear && (kind === 'password' ? host?.hasPassword : host?.hasPassphrase)
+  const template = auths.find((a) => a.id === f.authId)
 
   const save = async (connect: boolean): Promise<void> => {
     const input: HostInput = {
       id: host?.id, label: f.label, address: f.address, port: Number(f.port), username: f.username, auth: f.auth,
-      keyPath: f.keyPath, jumpHostId: f.jumpHostId || undefined, group: f.group, tags: f.tags.split(','), os: f.os, memo: f.memo,
-      ...(f.auth !== 'auto' && (secret || clear) ? { [kind]: secret || null } : {})
+      keyPath: f.keyPath, authId: template?.id, jumpHostId: f.jumpHostId || undefined, group: f.group, tags: f.tags.split(','), os: f.os, memo: f.memo, memoColor: f.memoColor,
+      ...(template ? {} : secretInput(f))
     }
     try {
       const result = await api.hostSave(input)
@@ -225,30 +226,14 @@ export function HostForm({ host, onClose }: { host?: HostView; onClose(): void }
     <Drawer title={host ? '호스트 편집' : '호스트 추가'} subject={host && <><b>{host.label}</b><code>{hostAddress(host)}</code></>} onClose={onClose}>
       <form className="drawer-body" onSubmit={(e) => (e.preventDefault(), void save(false))}>
         <Field label="주소"><input autoFocus={!host} spellCheck={false} placeholder="10.0.0.5 또는 server.example.com" value={f.address} onChange={(e) => put({ address: e.target.value })} /></Field>
+        <AuthSelect value={f.authId} onChange={(authId) => put({ authId })} />
         <div className="row">
-          <Field label="사용자 이름"><input spellCheck={false} value={f.username} onChange={(e) => put({ username: e.target.value })} /></Field>
+          <Field label="사용자 이름"><input spellCheck={false} disabled={!!template?.username} title={template?.username && '인증 템플릿에서 정한 이름입니다'} value={template?.username ?? f.username} onChange={(e) => put({ username: e.target.value })} /></Field>
           <div className="narrow"><Field label="포트"><input inputMode="numeric" value={f.port} onChange={(e) => put({ port: e.target.value })} /></Field></div>
         </div>
         <Field label="표시 이름" hint="비워 두면 주소를 사용합니다."><input value={f.label} onChange={(e) => put({ label: e.target.value })} /></Field>
 
-        <div className="field"><span>인증 방식</span>
-          <Segmented label="인증 방식" value={f.auth} onChange={(auth) => (put({ auth }), setSecret(''), setClear(false))} options={[['auto', '자동'], ['password', '비밀번호'], ['key', '개인 키']]} />
-          {f.auth === 'auto' && <small>SSH 에이전트와 ~/.ssh의 기본 키를 차례로 시도하고, 필요하면 비밀번호를 묻습니다.</small>}
-        </div>
-        {f.auth === 'key' && (
-          <div className="row">
-            <Field label="개인 키 파일"><input spellCheck={false} placeholder="~/.ssh/id_ed25519" value={f.keyPath} onChange={(e) => put({ keyPath: e.target.value })} /></Field>
-            <button type="button" className="align-end" onClick={() => void api.pickKeyFile().then((p) => p && put({ keyPath: p }))}><KeyRound size={14} /> 찾기</button>
-          </div>
-        )}
-        {f.auth !== 'auto' && (
-          <>
-            <Field label={kind === 'password' ? '비밀번호' : '개인 키 암호'} hint={canStoreSecrets ? '운영체제 키체인으로 암호화해 저장합니다. 비워 두면 접속할 때 묻습니다.' : '이 시스템에는 안전한 저장소가 없어 접속할 때마다 묻습니다.'}>
-              <input type="password" disabled={!canStoreSecrets} placeholder={saved ? '저장됨. 바꾸려면 새로 입력' : ''} value={secret} onChange={(e) => setSecret(e.target.value)} />
-            </Field>
-            {saved && <button type="button" className="link" onClick={() => setClear(true)}>저장된 값 지우기</button>}
-          </>
-        )}
+        {!template && <AuthFields value={f} stored={host} onChange={put} />}
         <Field label="점프 호스트" hint="선택한 호스트를 거쳐 접속합니다.">
           <select value={f.jumpHostId} onChange={(e) => put({ jumpHostId: e.target.value })}>
             <option value="">사용 안 함</option>
@@ -259,7 +244,8 @@ export function HostForm({ host, onClose }: { host?: HostView; onClose(): void }
         <datalist id="host-groups">{hostGroups.map((g) => <option key={g.id} value={g.name} />)}</datalist>
         <Field label="OS" hint="비워 두면 접속할 때 서버에서 알아내 채웁니다."><input value={f.os} placeholder={host?.osDetected ?? '예: Ubuntu 24.04 LTS'} onChange={(e) => put({ os: e.target.value })} /></Field>
         <Field label="태그" hint="쉼표로 구분합니다."><input value={f.tags} onChange={(e) => put({ tags: e.target.value })} /></Field>
-        <Field label="메모" hint="암호화하지 않고 저장하며 내보낸 파일에도 들어갑니다. 비밀번호는 적지 마세요."><textarea rows={4} placeholder="예: 담당자, 용도, 점검 시간" value={f.memo} onChange={(e) => put({ memo: e.target.value })} /></Field>
+        <Field label="메모" hint="암호화하지 않고 저장하며 내보낸 파일에도 들어갑니다. 비밀번호는 적지 마세요."><textarea rows={4} placeholder="예: 담당자, 용도, 점검 시간" style={memoStyle(f.memoColor)} value={f.memo} onChange={(e) => put({ memo: e.target.value })} /></Field>
+        <MemoColor value={f.memoColor} used={customColors(hosts.map((h) => h.memoColor))} onChange={(memoColor) => put({ memoColor })} />
 
         {error && <p className="error-text" role="alert">{error}</p>}
         <footer>
@@ -273,7 +259,7 @@ export function HostForm({ host, onClose }: { host?: HostView; onClose(): void }
   )
 }
 
-const KINDS = [['hosts', '호스트'], ['groups', '그룹'], ['topologies', '토폴로지'], ['forwards', '포워딩 규칙']] as const
+const KINDS = [['hosts', '호스트'], ['groups', '그룹'], ['auths', '인증 템플릿'], ['topologies', '토폴로지'], ['forwards', '포워딩 규칙']] as const
 const some = (labels: string[]): string => labels.slice(0, 5).join(', ') + (labels.length > 5 ? ` 외 ${labels.length - 5}개` : '')
 
 /** ~/.ssh/config나 다른 환경에서 내보낸 JSON 파일을 가져오고, 지금 설정을 JSON 파일로 내보낸다. */
@@ -311,6 +297,7 @@ function TransferMenu() {
             {KINDS.map(([kind, label]) => <div key={kind} className="contents"><dt>{label}</dt><dd>추가 {preview.counts[kind].add}개, 바꿈 {preview.counts[kind].update}개</dd></div>)}
           </dl>
           {!!preview.needPassword.length && <p className="warn-text">비밀번호는 파일에 없어 접속할 때 입력해야 합니다: {some(preview.needPassword)}</p>}
+          {!!preview.unlinked.length && <p className="warn-text">저장된 비밀번호가 새 서버로 전송되지 않도록 인증 템플릿과 연결하지 않습니다. 확인한 뒤 호스트 편집에서 연결하세요: {some(preview.unlinked)}</p>}
           {!!preview.missingKey.length && <p className="warn-text">개인 키 파일이 이 컴퓨터에 없습니다: {some(preview.missingKey)}</p>}
           <footer>
             <button onClick={() => setPreview(null)}>취소</button>

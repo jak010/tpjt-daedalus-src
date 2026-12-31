@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import type { Forward, ForwardInput, Host, HostGroup, HostGroupInput, HostInput, HostView, SetupCounts, Topology } from '../shared/types'
+import type { AuthTemplate, AuthTemplateInput, AuthTemplateView, Forward, ForwardInput, Host, HostGroup, HostGroupInput, HostInput, HostView, SetupCounts, Topology, Order, OrderInput } from '../shared/types'
 import type { Setup } from './setup'
 
 export interface Cipher {
@@ -27,16 +27,28 @@ interface Data {
   version: 1
   hosts: Host[]
   groups: HostGroup[]
+  auths: AuthTemplate[]
+  order?: Order
   secrets: Record<string, Partial<Record<SecretKind, string>>>
   topologies: Topology[]
   forwards: Forward[]
   knownHosts: StoredKnownHost[]
 }
 
-const empty = (): Data => ({ version: 1, hosts: [], groups: [], secrets: {}, topologies: [], forwards: [], knownHosts: [] })
+const empty = (): Data => ({ version: 1, hosts: [], groups: [], auths: [], secrets: {}, topologies: [], forwards: [], knownHosts: [] })
 
 /** 색을 정하지 않고 만들어진 그룹에 차례로 배정한다. */
 const GROUP_COLORS = ['blue', 'green', 'violet', 'amber', 'teal', 'pink', 'orange', 'cyan']
+
+/** 템플릿의 값을 호스트에 베껴, 호스트만 보는 곳에서는 템플릿을 몰라도 되게 한다. */
+const withAuth = (h: Host, a: AuthTemplate): Host => ({ ...h, username: a.username ?? h.username, auth: a.auth, keyPath: a.keyPath })
+/** 템플릿의 인증 방식에 쓰이는 비밀. 나머지는 템플릿에 연결했더라도 호스트마다 따로 둔다. */
+const sharedKind = (a: AuthTemplate): SecretKind | undefined => ({ password: 'password', key: 'passphrase', auto: undefined } as const)[a.auth]
+/** 비밀을 보관하는 항목의 id. 템플릿이거나 호스트 자신이다. */
+export const secretOwner = (auths: AuthTemplate[], h: Host, kind: SecretKind): string => {
+  const auth = auths.find((a) => a.id === h.authId)
+  return auth && sharedKind(auth) === kind ? auth.id : h.id
+}
 
 const validPort = (port: unknown): port is number => Number.isInteger(port) && (port as number) > 0 && (port as number) < 65536
 
@@ -116,11 +128,12 @@ export class Store {
 
   saveHost(input: HostInput): HostView {
     const address = input.address.trim()
-    const username = input.username.trim()
+    const template = input.authId ? this.auth(input.authId) : undefined
+    const username = template?.username ?? input.username.trim()
     if (!address) throw new Error('주소를 입력하세요.')
     if (!username) throw new Error('사용자 이름을 입력하세요.')
     if (!validPort(input.port)) throw new Error('포트는 1~65535 사이의 숫자여야 합니다.')
-    if (input.auth === 'key' && !input.keyPath?.trim()) throw new Error('개인 키 파일을 선택하세요.')
+    if (!template && input.auth === 'key' && !input.keyPath?.trim()) throw new Error('개인 키 파일을 선택하세요.')
 
     const prev = input.id ? this.host(input.id) : undefined
     const id = prev?.id ?? randomUUID()
@@ -128,7 +141,7 @@ export class Store {
 
     // 접속 대상이 바뀌면 예전 서버에서 알아낸 값은 버린다.
     const sameServer = prev && prev.address === address && prev.port === input.port && prev.jumpHostId === (input.jumpHostId || undefined)
-    const host: Host = {
+    const own: Host = {
       id,
       label: input.label.trim() || address,
       address,
@@ -136,15 +149,18 @@ export class Store {
       username,
       auth: input.auth,
       keyPath: input.auth === 'key' ? input.keyPath?.trim() : undefined,
+      authId: template?.id,
       jumpHostId: input.jumpHostId || undefined,
       group: input.group?.trim() || undefined,
       tags: [...new Set(input.tags.map((t) => t.trim()).filter(Boolean))],
       os: input.os?.trim() || undefined,
       memo: input.memo?.trim() || undefined,
+      memoColor: input.memoColor || undefined,
       osDetected: sameServer ? prev.osDetected : undefined,
       createdAt: prev?.createdAt ?? Date.now(),
       lastConnectedAt: prev?.lastConnectedAt
     }
+    const host = template ? withAuth(own, template) : own
     for (const kind of ['password', 'passphrase'] as const) {
       const value = input[kind]
       if (value !== undefined) this.putSecret(id, kind, value || null)
@@ -156,9 +172,67 @@ export class Store {
     return this.view(host)
   }
 
+  // --- 인증 템플릿 ---
+  auths(): AuthTemplateView[] {
+    return this.data.auths.map((a) => ({ ...a, hasPassword: !!this.data.secrets[a.id]?.password, hasPassphrase: !!this.data.secrets[a.id]?.passphrase }))
+  }
+  private auth(id: string): AuthTemplate {
+    const auth = this.data.auths.find((a) => a.id === id)
+    if (!auth) throw new Error('인증 템플릿을 찾을 수 없습니다.')
+    return auth
+  }
+  /** 연결된 호스트에도 반영하고, 다시 인증해야 하는 호스트의 id를 돌려준다. */
+  saveAuth(input: AuthTemplateInput): string[] {
+    const name = input.name.trim()
+    if (!name) throw new Error('템플릿 이름을 입력하세요.')
+    const prev = input.id ? this.auth(input.id) : undefined
+    if (this.data.auths.some((a) => a.name === name && a.id !== input.id)) throw new Error(`"${name}" 템플릿이 이미 있습니다.`)
+    const keyPath = input.auth === 'key' ? input.keyPath?.trim() : undefined
+    if (input.auth === 'key' && !keyPath) throw new Error('개인 키 파일을 선택하세요.')
+    const auth: AuthTemplate = { id: prev?.id ?? randomUUID(), name, username: input.username?.trim() || undefined, auth: input.auth, keyPath }
+    for (const kind of ['password', 'passphrase'] as const) {
+      const value = input[kind]
+      if (value !== undefined) this.putSecret(auth.id, kind, value || null)
+    }
+    this.data.auths = prev ? this.data.auths.map((a) => (a.id === auth.id ? auth : a)) : [...this.data.auths, auth]
+    this.data.hosts = this.data.hosts.map((h) => (h.authId === auth.id ? withAuth(h, auth) : h))
+    this.save()
+    const onlyName = prev && prev.username === auth.username && prev.auth === auth.auth && prev.keyPath === auth.keyPath && input.password === undefined && input.passphrase === undefined
+    return onlyName ? [] : this.data.hosts.filter((h) => h.authId === auth.id).map((h) => h.id)
+  }
+  /** 쓰던 호스트가 계속 접속할 수 있도록 지금의 인증 정보를 비밀번호까지 호스트에 옮겨 둔다. */
+  deleteAuth(id: string): void {
+    const auth = this.data.auths.find((a) => a.id === id)
+    if (!auth) return
+    const kind = sharedKind(auth)
+    const secret = kind && this.data.secrets[id]?.[kind]
+    this.data.hosts = this.data.hosts.map((h) => {
+      if (h.authId !== id) return h
+      if (kind) this.data.secrets[h.id] = { ...this.data.secrets[h.id], [kind]: secret }
+      return { ...h, authId: undefined }
+    })
+    this.data.auths = this.data.auths.filter((a) => a.id !== id)
+    delete this.data.secrets[id]
+    this.save()
+  }
+
   // --- groups ---
   groups(): HostGroup[] {
     return this.data.groups
+  }
+  order(): Order | undefined {
+    return this.data.order
+  }
+  saveOrder({ order, hosts, groups }: OrderInput): void {
+    // 그 사이에 생겨 목록에 없는 항목은 뒤에 둔다.
+    const arrange = <T extends { id: string }>(items: T[], ids?: string[]): T[] => {
+      if (!ids) return items
+      const rank = new Map(ids.map((id, i) => [id, i]))
+      const at = (x: T): number => rank.get(x.id) ?? ids.length
+      return [...items].sort((a, b) => at(a) - at(b))
+    }
+    this.data = { ...this.data, order: order ?? this.data.order, hosts: arrange(this.data.hosts, hosts), groups: arrange(this.data.groups, groups) }
+    this.save()
   }
   private ensureGroup(name?: string): void {
     if (!name || this.data.groups.some((g) => g.name === name)) return
@@ -208,9 +282,9 @@ export class Store {
   }
 
   /** 바뀐 것이 있으면 저장하고 true를 돌려준다. */
-  setMemo(id: string, memo: string): void {
+  setMemo(id: string, memo: string, color?: string): void {
     this.host(id)
-    this.data.hosts = this.data.hosts.map((h) => (h.id === id ? { ...h, memo: memo.trim() || undefined } : h))
+    this.data.hosts = this.data.hosts.map((h) => (h.id === id ? { ...h, memo: memo.trim() || undefined, memoColor: color || undefined } : h))
     this.save()
   }
   setDetectedOs(id: string, os: string): boolean {
@@ -226,7 +300,7 @@ export class Store {
   }
 
   secret(id: string, kind: SecretKind): string | undefined {
-    const value = this.data.secrets[id]?.[kind]
+    const value = this.data.secrets[this.owner(id, kind)]?.[kind]
     if (!value || !this.cipher.available()) return undefined
     try {
       return this.cipher.decrypt(value)
@@ -234,8 +308,22 @@ export class Store {
       return undefined // 키체인이 바뀐 경우: 다시 입력받는다.
     }
   }
-  setSecret(id: string, kind: SecretKind, value: string): void {
-    this.putSecret(id, kind, value)
+  private owner(hostId: string, kind: SecretKind): string {
+    const host = this.data.hosts.find((h) => h.id === hostId)
+    return host ? secretOwner(this.data.auths, host, kind) : hostId
+  }
+  /**
+   * 접속하면서 입력한 값을 기억할 수 있는지, 기억하면 어디에 남는지.
+   * 템플릿에 이미 저장된 값은 한 호스트에서 거절됐다고 바꾸지 않는다. 다른 호스트가 접속하지 못하게 된다.
+   */
+  memory(hostId: string, kind: SecretKind): { canRemember: boolean; rememberIn?: string } {
+    const owner = this.owner(hostId, kind)
+    const shared = this.data.auths.find((a) => a.id === owner)
+    return { canRemember: this.cipher.available() && !(shared && this.data.secrets[owner]?.[kind]), rememberIn: shared?.name }
+  }
+  setSecret(hostId: string, kind: SecretKind, value: string): void {
+    if (!this.memory(hostId, kind).canRemember) return
+    this.putSecret(this.owner(hostId, kind), kind, value)
     this.save()
   }
   private putSecret(id: string, kind: SecretKind, value: string | null): void {
@@ -250,15 +338,15 @@ export class Store {
 
   // --- 설정 옮기기 ---
   setup(): Setup {
-    const { hosts, groups, topologies, forwards } = this.data
-    return { hosts, groups, topologies, forwards }
+    const { hosts, groups, auths, order, topologies, forwards } = this.data
+    return { hosts, groups, auths, order, topologies, forwards }
   }
 
   /**
    * 설정 파일의 내용을 지금 데이터에 합친 결과를 만든다. 저장하지는 않는다.
    * 같은 항목은 파일의 내용으로 바꾸고, 파일에 없는 항목은 그대로 둔다.
    */
-  planSetup(setup: Setup): { next: Data; counts: SetupCounts; changedHosts: string[] } {
+  planSetup(setup: Setup): { next: Data; counts: SetupCounts; changedHosts: string[]; unlinked: string[] } {
     const { data } = this
     // 두 환경에서 따로 등록해 id가 다르더라도 이름과 접속 대상이 같으면 같은 호스트로 본다.
     const sameKey = (h: Host): string => JSON.stringify([h.label, h.address, h.port, h.username])
@@ -277,7 +365,7 @@ export class Store {
     const groupId = new Map<string, string>()
     const renamed = new Map<string, string>()
     let groups = data.groups
-    const counts: SetupCounts = { hosts: { add: 0, update: 0 }, groups: { add: 0, update: 0 }, topologies: { add: 0, update: 0 }, forwards: { add: 0, update: 0 } }
+    const counts: SetupCounts = { hosts: { add: 0, update: 0 }, groups: { add: 0, update: 0 }, auths: { add: 0, update: 0 }, topologies: { add: 0, update: 0 }, forwards: { add: 0, update: 0 } }
     const count = (kind: keyof SetupCounts, exists: boolean): void => void counts[kind][exists ? 'update' : 'add']++
     const incomingNames = new Set(setup.groups.map((g) => g.name))
     for (const g of setup.groups) {
@@ -298,6 +386,21 @@ export class Store {
     }
     const toGroup = (id: string): string => groupId.get(id) ?? id
 
+    // 템플릿도 그룹처럼 이름이 같으면 같은 것으로 본다. 파일의 서로 다른 템플릿이 하나로 합쳐지지는 않게 한다.
+    const authId = new Map<string, string>()
+    const secrets = { ...data.secrets }
+    let auths = data.auths
+    for (const a of setup.auths) {
+      const claimed = new Set(authId.values())
+      const free = auths.filter((x) => !claimed.has(x.id))
+      const mine = free.find((x) => x.name === a.name) ?? free.find((x) => x.id === a.id)
+      count('auths', !!mine)
+      const id = mine?.id ?? (auths.some((x) => x.id === a.id) ? randomUUID() : a.id)
+      authId.set(a.id, id)
+      auths = mine ? auths.map((x) => (x === mine ? { ...a, id } : x)) : [...auths, { ...a, id }]
+      if (mine && mine.username !== a.username) delete secrets[id]
+    }
+
     const merge = <T extends { id: string }>(kind: keyof SetupCounts, mine: T[], theirs: T[]): T[] => {
       const map = new Map(mine.map((x) => [x.id, x]))
       for (const x of theirs) {
@@ -307,14 +410,18 @@ export class Store {
       return [...map.values()]
     }
     const before = new Map(data.hosts.map((h) => [h.id, h]))
-    const hosts = merge(
+    let hosts = merge(
       'hosts',
       data.hosts.map((h) => (h.group && renamed.has(h.group) ? { ...h, group: renamed.get(h.group) } : h)),
       setup.hosts.map((h) => {
         const id = toHost(h.id)
-        return { ...h, id, jumpHostId: h.jumpHostId && toHost(h.jumpHostId), lastConnectedAt: before.get(id)?.lastConnectedAt }
+        return { ...h, id, authId: h.authId && authId.get(h.authId), jumpHostId: h.jumpHostId && toHost(h.jumpHostId), lastConnectedAt: before.get(id)?.lastConnectedAt }
       })
     )
+    hosts = hosts.map((h) => {
+      const auth = auths.find((a) => a.id === h.authId)
+      return auth ? withAuth(h, auth) : h
+    })
     const jumps = new Map(hosts.map((h) => [h.id, h.jumpHostId]))
     for (const h of hosts) {
       const seen = new Set([h.id])
@@ -326,7 +433,18 @@ export class Store {
 
     // 접속 대상이 달라졌으면 저장된 비밀번호를 버린다. 남겨 두면 파일이 가리키는 다른 서버로 비밀번호가 전송된다.
     const target = (h: Host): string => JSON.stringify([h.address, h.port, h.username, h.jumpHostId ?? null])
-    const secrets = { ...data.secrets }
+    // 저장된 비밀번호가 있는 템플릿에 새로 연결하는 것도 마찬가지다. 인증 방식만 남기고 연결을 푼다.
+    const unlinked: string[] = []
+    const fromFile = new Set(hostId.values())
+    hosts = hosts.map((h) => {
+      const old = before.get(h.id)
+      const trusted = old && old.authId === h.authId && target(old) === target(h)
+      if (!h.authId || !fromFile.has(h.id) || trusted) return h
+      const owner = secretOwner(auths, h, 'password')
+      if (owner === h.id || !secrets[owner]?.password) return h
+      unlinked.push(h.label)
+      return { ...h, authId: undefined }
+    })
     const changedHosts: string[] = []
     for (const h of hosts) {
       const old = before.get(h.id)
@@ -344,7 +462,9 @@ export class Store {
         : n)
     })))
     const forwards = merge('forwards', data.forwards, setup.forwards.map((f) => ({ ...f, hostId: toHost(f.hostId) })))
-    return { next: { ...data, hosts, groups, secrets, topologies, forwards }, counts, changedHosts }
+    // 이미 쓰던 환경이면 여기서 정한 정렬 방식을 지킨다. 비어 있던 환경이면 파일의 방식과 순서를 따른다.
+    const order = data.order ?? (data.hosts.length ? undefined : setup.order)
+    return { next: { ...data, hosts, groups, auths, order, secrets, topologies, forwards }, counts, changedHosts, unlinked }
   }
 
   /** 되돌릴 수 있게 지금 파일을 옆에 복사해 두고 적용한다. 바뀐 기존 호스트의 id를 돌려준다. */

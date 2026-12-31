@@ -2,8 +2,9 @@ import { create } from 'zustand'
 import { useShallow } from 'zustand/react/shallow'
 import type { Api } from '../../shared/api'
 import type {
-  AppEvent, ConnState, Health, Forward, ForwardStatus, HostGroup, HostView, KnownHost, Prompt, Topology, Transfer
+  AppEvent, AuthTemplateView, ConnState, Health, Forward, ForwardStatus, HostGroup, HostView, KnownHost, Prompt, Topology, Transfer, Order
 } from '../../shared/types'
+import { byOrder, moved } from './order'
 import { paneIds, removePane, setRatio, splitPane, type Layout, type Split } from './layout'
 
 declare global {
@@ -29,7 +30,7 @@ export interface TermTab {
   /** 입력을 받는 화면 */
   focus: string
 }
-export type View = 'hosts' | 'groups' | 'topology' | 'forwards' | 'known'
+export type View = 'hosts' | 'groups' | 'topology' | 'forwards' | 'auths' | 'known'
 
 export interface Dialog {
   title: string
@@ -43,6 +44,8 @@ export interface Dialog {
 interface State {
   hosts: HostView[]
   groups: HostGroup[]
+  auths: AuthTemplateView[]
+  order?: Order
   topologies: Topology[]
   forwards: Forward[]
   forwardStatus: Record<string, ForwardStatus>
@@ -73,7 +76,7 @@ interface State {
 }
 
 export const useApp = create<State>(() => ({
-  hosts: [], groups: [], topologies: [], forwards: [], forwardStatus: {}, knownHosts: [], connections: {}, transfers: [], prompts: [],
+  hosts: [], groups: [], auths: [], topologies: [], forwards: [], forwardStatus: {}, knownHosts: [], connections: {}, transfers: [], prompts: [],
   canStoreSecrets: true, mac: true,
   active: 'home', view: 'hosts', topologyId: null, tabs: [], panes: [], switcher: false, health: {}, healthOn: localStorage.getItem('health') !== 'off', healthBusy: false, zoom: 1, sftpRequest: null, dialog: null, toast: null
 }))
@@ -126,6 +129,8 @@ export async function start(): Promise<void> {
   set({
     hosts: b.hosts,
     groups: b.groups,
+    auths: b.auths,
+    order: b.order,
     topologies: b.topologies,
     topologyId: b.topologies[0]?.id ?? null,
     forwards: b.forwards,
@@ -176,14 +181,32 @@ function handle(e: AppEvent): void {
 }
 
 export const reloadHosts = async (): Promise<void> => {
-  const [hosts, groups] = await Promise.all([api.hostsList(), api.groupsList()])
-  set({ hosts, groups })
+  const [hosts, groups, auths] = await Promise.all([api.hostsList(), api.groupsList(), api.authsList()])
+  set({ hosts, groups, auths })
+}
+
+/** 정렬 방식을 바꾼다. 처음 직접 정렬로 바꿀 때는 보던 이름순에서 시작한다. */
+export function setOrder(order: Order): void {
+  const { hosts, groups, order: before } = get()
+  const seed = order === 'manual' && !before ? { hosts: byOrder(hosts, (h) => h.label), groups: byOrder(groups, (g) => g.name) } : {}
+  set({ ...seed, order })
+  void attempt(api.orderSave({ order, hosts: seed.hosts?.map((h) => h.id), groups: seed.groups?.map((g) => g.id) }))
+}
+/** 호스트나 그룹을 target의 앞이나 뒤로 옮긴다. */
+export async function moveItem(kind: 'hosts' | 'groups', id: string, target: string, after: boolean): Promise<void> {
+  const ids = moved(get()[kind].map((x) => x.id), id, target, after)
+  const arrange = <T extends { id: string }>(items: T[]): T[] => {
+    const byId = new Map(items.map((x) => [x.id, x]))
+    return ids.map((x) => byId.get(x)!)
+  }
+  set((s) => (kind === 'hosts' ? { hosts: arrange(s.hosts) } : { groups: arrange(s.groups) }))
+  if (!(await attempt(api.orderSave({ [kind]: ids })))) await reloadHosts()
 }
 
 /** 설정 파일을 적용한 뒤 저장된 데이터를 모두 다시 읽는다. */
 export const reloadSetup = async (): Promise<void> => {
-  const { hosts, groups, topologies, forwards } = await api.bootstrap()
-  set((s) => ({ hosts, groups, topologies, forwards, topologyId: topologies.some((t) => t.id === s.topologyId) ? s.topologyId : (topologies[0]?.id ?? null) }))
+  const { hosts, groups, auths, order, topologies, forwards } = await api.bootstrap()
+  set((s) => ({ hosts, groups, auths, order, topologies, forwards, topologyId: topologies.some((t) => t.id === s.topologyId) ? s.topologyId : (topologies[0]?.id ?? null) }))
 }
 
 let toastKey = 0

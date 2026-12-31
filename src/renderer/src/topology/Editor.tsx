@@ -6,15 +6,16 @@ import { AlignHorizontalSpaceAround, ChevronDown, Grid3x3, Group, Hand, ImageDow
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { osOf, type Color, type EdgeStyle, type HostGroup, type HostView, type Topology } from '../../../shared/types'
 import { api, attempt, openTerminal, putTopology, reloadHosts, toast, useApp, usePick } from '../store'
-import { colorHex, ColorPicker, customColors } from '../colors'
+import { colorHex, ColorPicker, customColors, MemoColor, memoStyle } from '../colors'
 import { Field, Popover, Segmented, StatusDot } from '../ui'
 import { renderImage, type ImageFormat } from './exportImage'
 import {
-  adopt, addHost, addHostGroup, addHostInto, arrange, addMissingHosts, addShape, DEFAULT_EDGE, dropTarget, gapsAround, groupAt, groupHosts, groupNodes, reparent, settleIn, snapNodes, toDocument, ungroup,
+  adopt, addHost, addHostGroup, addHostInto, arrange, addMissingHosts, addShape, DEFAULT_EDGE, dropTarget, fitHosts, gapsAround, groupAt, groupHosts, groupNodes, reparent, settleIn, snapNodes, toDocument, ungroup,
   type ArrangeGap, type ArrangeShape, type FlowEdge, type FlowNode
 } from './graph'
 import { DRAG_MIME, RecordContext, SHAPES, type DragItem } from './nodes'
-import { nodeTypes, toViewEdge } from './view'
+import { arrangeEdges } from './route'
+import { edgeTypes, nodeTypes, toViewEdge } from './view'
 
 type Snapshot = { nodes: FlowNode[]; edges: FlowEdge[] }
 
@@ -23,7 +24,7 @@ const editingText = (): boolean => !!document.activeElement?.matches('input, tex
 export function Editor({ topology, insert, onInserted }: { topology: Topology; insert: { item: DragItem } | null; onInserted(): void }) {
   const rf = useReactFlow()
   const box = useRef<HTMLDivElement>(null)
-  const [nodes, setNodes] = useState<FlowNode[]>(topology.nodes)
+  const [nodes, setNodes] = useState<FlowNode[]>(() => fitHosts(topology.nodes, useApp.getState().hosts))
   const [edges, setEdges] = useState<FlowEdge[]>(topology.edges)
   const [target, setTarget] = useState<string>()
   const [tool, setTool] = useState<'select' | 'pan'>('select')
@@ -55,6 +56,27 @@ export function Editor({ topology, insert, onInserted }: { topology: Topology; i
     return autoArrange && boxes.length ? arrangeBoxes(ns, boxes) : ns
   }, [autoArrange, arrangeBoxes])
 
+  // --- 카드 폭 ---
+  const allHosts = useApp((s) => s.hosts)
+  useEffect(() => {
+    // 호스트를 더하거나 접속 정보를 고치면 카드 폭과 그 오른쪽 배치를 맞춘다.
+    if (!nodes.some((n) => n.dragging || n.resizing)) setNodes((ns) => fitHosts(ns, allHosts))
+  }, [nodes, allHosts])
+
+  // --- 연결선 따라가기 ---
+  const layout = useRef(layoutOf(topology.nodes))
+  useEffect(() => {
+    // 끌거나 크기를 바꾸는 동안에는 기다렸다가, 놓으면 정렬해 둔 선의 길을 새 배치에 맞춘다.
+    if (nodes.some((n) => n.dragging || n.resizing)) return
+    const now = layoutOf(nodes)
+    if (now === layout.current) return
+    layout.current = now
+    setEdges((es) => {
+      const tidy = es.filter((e) => e.data.bend !== undefined)
+      return tidy.length ? arrangeEdges(nodes, es, new Set(tidy.map((e) => e.id))) : es
+    })
+  }, [nodes])
+
   // --- 실행 취소 ---
   const past = useRef<Snapshot[]>([])
   const future = useRef<Snapshot[]>([])
@@ -76,6 +98,7 @@ export function Editor({ topology, insert, onInserted }: { topology: Topology; i
     from.current = from.current.slice(0, -1)
     to.current = [...to.current, latest.current]
     lastTag.current.tag = ''
+    layout.current = layoutOf(snapshot.nodes)
     setNodes(snapshot.nodes)
     setEdges(snapshot.edges)
     refresh((n) => n + 1)
@@ -222,6 +245,21 @@ export function Editor({ topology, insert, onInserted }: { topology: Topology; i
     record()
     commit(arrangeBoxes(latest.current.nodes, arrangeTargets))
   }
+  /** 고른 선, 없으면 고른 항목(상자면 그 안까지)에 닿은 선, 아무것도 고르지 않았으면 전부 */
+  const edgeTargets = useMemo(() => {
+    const lines = edges.filter((e) => e.selected)
+    if (lines.length) return lines
+    const within = new Set(nodes.filter((n) => n.selected).map((n) => n.id))
+    if (!within.size) return edges
+    // 바깥 상자가 안쪽 항목보다 먼저 오므로 한 번만 훑으면 된다.
+    for (const n of nodes) if (n.parentId && within.has(n.parentId)) within.add(n.id)
+    return edges.filter((e) => within.has(e.source) || within.has(e.target))
+  }, [nodes, edges])
+  const doArrangeEdges = (): void => {
+    record()
+    const ids = new Set(edgeTargets.map((e) => e.id))
+    setEdges((es) => arrangeEdges(latest.current.nodes, es, ids))
+  }
   /** 고른 항목을, 고른 것이 없으면 전부를 격자에 맞춘다. */
   const alignToGrid = (): void => {
     const ids = picked.length ? picked : nodes
@@ -357,13 +395,15 @@ export function Editor({ topology, insert, onInserted }: { topology: Topology; i
               {() => <ColorPicker label="묶을 때 쓸 색" value={groupColor} used={used} onChange={setGroupColor} />}
             </Popover>
             <button disabled={!picked.some((n) => n.type === 'group')} title={`${mod}Shift+G`} onClick={doUngroup}><Ungroup size={15} /> 풀기</button>
-            <Popover label="묶음 정렬" trigger={<><AlignHorizontalSpaceAround size={15} /> 정렬</>}>
+            <Popover label="정렬" trigger={<><AlignHorizontalSpaceAround size={15} /> 정렬</>}>
               {() => (
                 <div className="grid-menu">
-                  <div className="field"><span>모양</span><Segmented<ArrangeShape> label="정렬 모양" value={shape} onChange={setShape} options={[['keep', '그대로'], ['row', '가로'], ['col', '세로'], ['grid', '격자']]} /></div>
+                  <div className="field"><span>묶음 모양</span><Segmented<ArrangeShape> label="정렬 모양" value={shape} onChange={setShape} options={[['keep', '그대로'], ['row', '가로'], ['col', '세로'], ['grid', '격자']]} /></div>
                   <div className="field"><span>호스트 간격</span><Segmented label="호스트 간격" value={gap} onChange={setGap} options={[['auto', '자동'], ['20', '20'], ['40', '40'], ['80', '80']]} /></div>
                   <button disabled={!arrangeTargets.length} onClick={doArrange}>{picked.length ? `고른 묶음 ${arrangeTargets.length}개 정렬` : `모든 묶음 ${arrangeTargets.length}개 정렬`}</button>
                   <label className="check"><input type="checkbox" checked={autoArrange} onChange={(e) => setAutoArrange(e.target.checked)} /> 묶거나 넣을 때 자동 정렬</label>
+                  <hr />
+                  <button disabled={!edgeTargets.length} title="격자 위의 곧은 선으로 바꾸고, 호스트를 옮기면 길을 다시 맞춥니다" onClick={doArrangeEdges}>{picked.length || pickedEdges.length ? `고른 연결선 ${edgeTargets.length}개를 격자에 정렬` : `모든 연결선 ${edgeTargets.length}개를 격자에 정렬`}</button>
                 </div>
               )}
             </Popover>
@@ -394,17 +434,18 @@ export function Editor({ topology, insert, onInserted }: { topology: Topology; i
             </div>
           )}
         </div>
-        {!nodes.length && <div className="canvas-hint">왼쪽 목록에서 호스트를 끌어다 놓으세요.<br />항목 가장자리의 점을 끌면 선으로 이어집니다.</div>}
+        {!nodes.length && <div className="canvas-hint">왼쪽 "호스트 추가"에서 호스트를 끌어다 놓으세요.<br />항목 가장자리의 점을 끌면 선으로 이어집니다.</div>}
         <RecordContext value={recordResize}>
         <ReactFlow
-          nodes={viewNodes} edges={viewEdges} nodeTypes={nodeTypes}
+          nodes={viewNodes} edges={viewEdges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
           onNodesChange={(c) => setNodes((ns) => c.applyTo(ns))}
           onEdgesChange={(c) => setEdges((es) => c.applyTo(es as never[]) as FlowEdge[])}
           onConnect={connect}
           onReconnect={(old, c) => {
             if (c.source === c.target) return
             record()
-            setEdges((es) => reconnectEdge(es.find((e) => e.id === old.id)!, c, es, { shouldReplaceId: false }))
+            // 직접 이은 자리는 자동으로 바꾸지 않는다.
+            setEdges((es) => reconnectEdge(es.find((e) => e.id === old.id)!, c, es, { shouldReplaceId: false }).map((e) => (e.id === old.id ? { ...e, data: { ...e.data, bend: undefined } } : e)))
           }}
           onNodeDragStart={() => record()}
           onSelectionDragStart={() => record()}
@@ -464,7 +505,7 @@ export function Editor({ topology, insert, onInserted }: { topology: Topology; i
               commit(adopt(latest.current.nodes, boxId, inBox.loose.map((n) => n.id)))
             }} />
           )}
-          {picked.length > 0 && <ColorPicker label="색" value={same(picked.map((n) => n.data.color))} used={used} onChange={(color, live) => patchNodes(live ? 'color' : '', { color })} />}
+          {picked.length > 0 && <ColorPicker label="항목 색" value={same(picked.map((n) => n.data.color))} used={used} onChange={(color, live) => patchNodes(live ? 'color' : '', { color })} />}
           {pickedEdges.length > 0 && !picked.length && (
             <>
               {pickedEdges.length === 1 && (
@@ -472,7 +513,7 @@ export function Editor({ topology, insert, onInserted }: { topology: Topology; i
               )}
               <div className="field"><span>화살표</span><Segmented label="화살표" value={pickedEdges[0].data.arrow} onChange={(arrow) => patchEdges('', { arrow })} options={[['none', '없음'], ['end', '한쪽'], ['both', '양쪽']]} /></div>
               <div className="field"><span>선</span><Segmented label="선" value={pickedEdges[0].data.line} onChange={(line) => patchEdges('', { line })} options={[['solid', '실선'], ['dashed', '점선']]} /></div>
-              <div className="field"><span>모양</span><Segmented label="모양" value={pickedEdges[0].data.path} onChange={(path) => patchEdges('', { path })} options={[['curve', '곡선'], ['step', '직각'], ['straight', '직선']]} /></div>
+              <div className="field"><span>모양</span><Segmented label="모양" value={pickedEdges[0].data.path} onChange={(path) => patchEdges('', { path, bend: undefined })} options={[['curve', '곡선'], ['step', '직각'], ['straight', '직선']]} /></div>
               <ColorPicker label="색" value={same(pickedEdges.map((e) => e.data.color))} used={used} onChange={(color, live) => patchEdges(live ? 'color' : '', { color })} />
             </>
           )}
@@ -482,6 +523,9 @@ export function Editor({ topology, insert, onInserted }: { topology: Topology; i
     </>
   )
 }
+
+/** 배치가 바뀌었는지 알아보는 값. 선택이나 색은 넣지 않는다. */
+const layoutOf = (nodes: FlowNode[]): string => nodes.map((n) => `${n.id} ${n.parentId ?? ''} ${n.position.x} ${n.position.y} ${n.width} ${n.height}`).join('|')
 
 const pickStored = <T extends string>(key: string, allowed: T[], fallback: T): T => allowed.find((v) => v === localStorage.getItem(key)) ?? fallback
 
@@ -512,18 +556,20 @@ function BoxHosts({ members, loose, onAdopt }: ReturnType<typeof groupHosts> & {
 
 /** 호스트의 메모를 보고 바로 고친다. 입력을 멈추거나 선택을 풀면 저장한다. */
 function HostMemo({ host }: { host: HostView }) {
-  const [text, setText] = useState(host.memo ?? '')
-  const pending = useRef<string>(undefined)
+  const hosts = useApp((s) => s.hosts)
+  const [draft, setDraft] = useState({ memo: host.memo ?? '', color: host.memoColor })
+  const pending = useRef<typeof draft>(undefined)
+  const change = (patch: Partial<typeof draft>): void => setDraft((pending.current = { ...draft, ...patch }))
   const save = useCallback(() => {
-    const memo = pending.current
-    if (memo === undefined) return
+    const next = pending.current
+    if (!next) return
     pending.current = undefined
-    void attempt(api.hostMemo(host.id, memo).then(reloadHosts))
+    void attempt(api.hostMemo(host.id, next.memo, next.color).then(reloadHosts))
   }, [host.id])
   useEffect(() => {
     const timer = setTimeout(save, 400)
     return () => clearTimeout(timer)
-  }, [text, save])
+  }, [draft, save])
   useEffect(() => {
     window.addEventListener('beforeunload', save)
     return () => {
@@ -532,9 +578,12 @@ function HostMemo({ host }: { host: HostView }) {
     }
   }, [save])
   return (
+    <>
     <Field label="메모" hint="이 호스트의 메모입니다. 적으면 자동으로 저장되고 호스트 관리에도 보입니다. 비밀번호는 적지 마세요.">
-      <textarea rows={5} placeholder="예: 담당자, 용도, 점검 시간" value={text} onChange={(e) => (setText(e.target.value), (pending.current = e.target.value))} />
+      <textarea rows={5} placeholder="예: 담당자, 용도, 점검 시간" style={memoStyle(draft.color)} value={draft.memo} onChange={(e) => change({ memo: e.target.value })} />
     </Field>
+    <MemoColor value={draft.color} used={customColors(hosts.map((h) => h.memoColor))} onChange={(color) => change({ color })} />
+    </>
   )
 }
 

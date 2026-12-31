@@ -1,13 +1,15 @@
 import { ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Network, Pencil, Plus, Search, StickyNote } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { osOf, type HostGroup, type HostView } from '../../../shared/types'
-import { colorHex, ColorPicker, customColors } from '../colors'
+import { colorHex, ColorPicker, customColors, memoStyle } from '../colors'
 import { api, attempt, confirm, openTerminal, reloadHosts, useApp, usePick } from '../store'
 import { GroupTopologyDialog } from '../topology/GroupTopologyDialog'
 import { Drawer, Field, Popover, StatusDot, StatusText } from '../ui'
 import { groupAreas } from '../topology/graph'
 import { TopologyPreview } from '../topology/Preview'
-import { AreaBox, HostActions, hostAddress, HostForm, holdHost } from './HostsView'
+import { byOrder } from '../order'
+import { dragItem, dropItem, Grip, OrderMenu, type Sortable } from './Sortable'
+import { AreaBox, HostActions, hostAddress, HostForm, holdHost, Tags } from './HostsView'
 
 /** 펼쳐 둔 그룹은 앱을 다시 켜도 유지한다. */
 function loadOpen(): Set<string> {
@@ -19,7 +21,8 @@ function loadOpen(): Set<string> {
 }
 
 export function GroupsView() {
-  const { groups, hosts, topologies } = usePick('groups', 'hosts', 'topologies')
+  const { groups, hosts, topologies, order } = usePick('groups', 'hosts', 'topologies', 'order')
+  const manual = order === 'manual'
   const [editing, setEditing] = useState<{ group?: HostGroup } | { host: HostView } | null>(null)
   const editingId = editing && 'host' in editing ? editing.host.id : undefined
   const [drawing, setDrawing] = useState<string | null>(null)
@@ -27,7 +30,7 @@ export function GroupsView() {
   useEffect(() => localStorage.setItem('openGroups', JSON.stringify([...open])), [open])
   const [query, setQuery] = useState('')
   const q = query.trim().toLowerCase()
-  const found = groups.filter((g) => g.name.toLowerCase().includes(q))
+  const found = byOrder(groups.filter((g) => g.name.toLowerCase().includes(q)), (g) => g.name, order)
   const allOpen = found.every((g) => open.has(g.id))
   const toggle = (id: string): void => {
     const next = new Set(open)
@@ -43,6 +46,7 @@ export function GroupsView() {
         <div className="toolbar">
           <h1>그룹</h1>
           <span className="grow" />
+          {!!groups.length && <OrderMenu />}
           <label className="search corner"><Search size={15} /><input placeholder="그룹 이름으로 찾기" aria-label="그룹 찾기" value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => e.key === 'Escape' && setQuery('')} /></label>
           {!!found.length && (
             <button className="square" data-tip={allOpen ? '모두 접기' : '모두 펼치기'} aria-label={allOpen ? '모두 접기' : '모두 펼치기'} onClick={() => {
@@ -60,12 +64,13 @@ export function GroupsView() {
         {!!groups.length && !found.length && <p className="muted">"{query}"에 맞는 그룹이 없습니다.</p>}
         <div className="folds">
           {found.map((g) => {
-            const members = hosts.filter((h) => h.group === g.name).sort((a, b) => a.label.localeCompare(b.label))
+            const members = byOrder(hosts.filter((h) => h.group === g.name), (h) => h.label, order)
             const linked = topologies.filter((t) => t.groupIds?.includes(g.id))
             const isOpen = open.has(g.id)
+            const sort: Sortable | undefined = manual && found.length > 1 ? { kind: 'groups', id: g.id, scope: '', siblings: found.map((x) => x.id) } : undefined
             return (
-              <section key={g.id} data-group-row={g.name}>
-                <div className="fold-head">
+              <section key={g.id} data-group-row={g.name} {...dropItem(sort, 'y')}>
+                <div className="fold-head" {...dragItem(sort)}>
                   <button className="fold-toggle" aria-expanded={isOpen} aria-controls={`members-${g.id}`} onClick={() => toggle(g.id)}>
                     <ChevronRight size={16} className="chevron" />
                     <span className="swatch" style={{ background: colorHex(g.color) }} />
@@ -79,6 +84,7 @@ export function GroupsView() {
                       {() => <div className="menu">{linked.map((t) => <button key={t.id} onClick={() => show(t.id)}>{t.name}</button>)}</div>}
                     </Popover>
                   )}
+                  <Grip item={sort} label={`${g.name} 그룹`} />
                 </div>
                 {isOpen && linked.length > 0 && (
                   <div className="previews" role="group" aria-label={`${g.name} 연관 토폴로지`}>
@@ -89,18 +95,21 @@ export function GroupsView() {
                   {groupAreas(members, members, topologies, g.id).map(({ area, hosts: some }) => (
                     <AreaBox key={area?.id ?? ''} area={area}>
                       <ul>
-                        {some.map((h) => (
-                          <li key={h.id} data-host-id={h.id} aria-current={h.id === editingId || undefined} onDoubleClick={() => openTerminal(h.id)}>
+                        {some.map((h) => {
+                          const place: Sortable | undefined = manual && some.length > 1 ? { kind: 'hosts', id: h.id, scope: `${g.id}/${area?.id ?? ''}`, siblings: some.map((x) => x.id) } : undefined
+                          return (
+                          <li key={h.id} {...dragItem(place)} {...dropItem(place, 'y')} data-host-id={h.id} aria-current={h.id === editingId || undefined} onDoubleClick={() => openTerminal(h.id)}>
                             <StatusDot hostId={h.id} />
-                            <span className="ellipsis name" title={h.label}>{h.label}</span>
+                            <span className="who"><span className="ellipsis name" title={h.label}>{h.label}</span><Tags tags={h.tags} /></span>
                             <code className="ellipsis grow" title={hostAddress(h)}>{hostAddress(h)}</code>
                             <StatusText hostId={h.id} />
                             {osOf(h) && <span className="os ellipsis" title={osOf(h)}>{osOf(h)}</span>}
-                            {h.memo && <span className="memo-mark" role="img" aria-label={`메모: ${h.memo}`} title={h.memo}><StickyNote size={14} /></span>}
+                            {h.memo && <span className="memo-mark" style={memoStyle(h.memoColor)} role="img" aria-label={`메모: ${h.memo}`} title={h.memo}><StickyNote size={14} /></span>}
                             {h.jumpHostId && <span className="tag via">{label(h.jumpHostId)} 경유</span>}
-                            <HostActions host={h} editing={h.id === editingId} onEdit={() => holdHost(h.id, () => setEditing(h.id === editingId ? null : { host: h }))} />
+                            <HostActions host={h} sort={place} editing={h.id === editingId} onEdit={() => holdHost(h.id, () => setEditing(h.id === editingId ? null : { host: h }))} />
                           </li>
-                        ))}
+                          )
+                        })}
                       </ul>
                     </AreaBox>
                   ))}

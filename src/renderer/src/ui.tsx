@@ -99,8 +99,10 @@ export function StatusDot({ hostId }: { hostId: string }) {
   const { kind, text, detail } = useStatus(hostId)
   return <span className={`dot ${kind}`} title={`${text}: ${detail}`} role="img" aria-label={text} />
 }
+/** 정상 응답은 점만으로 알 수 있어 글자를 생략한다. 점이 서로 비슷한 나머지 상태는 글자로 구분한다. */
 export function StatusText({ hostId }: { hostId: string }) {
   const { kind, text, detail } = useStatus(hostId)
+  if (kind === 'up') return null
   return <span className={`status-text ${kind}`} title={detail}>{text}</span>
 }
 
@@ -184,7 +186,7 @@ function PromptView() {
           </Field>
         ))}
         {p.canRemember && (
-          <label className="check"><input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} /> 이 기기에 암호화해 저장</label>
+          <label className="check"><input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} /> {p.rememberIn ? `"${p.rememberIn}" 인증 템플릿에 암호화해 저장 (연결된 호스트가 함께 사용)` : '이 기기에 암호화해 저장'}</label>
         )}
         <footer>
           <button type="button" onClick={() => reply(false)}>취소</button>

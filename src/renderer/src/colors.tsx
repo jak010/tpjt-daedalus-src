@@ -41,3 +41,19 @@ export function ColorPicker({ label, value, used = [], onChange }: {
     </div>
   )
 }
+
+/** 메모 글자색. 평소에는 현재 색만 보여주고, 누르면 색상표를 펼친다. */
+export function MemoColor({ value, used, onChange }: { value?: Color; used: Color[]; onChange(color?: Color): void }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <div className="memo-color">
+      <button type="button" className="quiet" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span className="swatch" style={{ background: value ? colorHex(value) : 'var(--memo)' }} /> 메모 글자색
+      </button>
+      {value && <button type="button" className="link" onClick={() => onChange(undefined)}>기본색으로</button>}
+      {open && <ColorPicker label="메모 글자색" value={value} used={used} onChange={onChange} />}
+    </div>
+  )
+}
+/** 고른 색이 없으면 화면마다 정해 둔 기본색을 쓴다. */
+export const memoStyle = (color?: Color): { color: string } | undefined => (color ? { color: colorHex(color) } : undefined)

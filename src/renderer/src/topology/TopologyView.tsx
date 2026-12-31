@@ -1,10 +1,11 @@
-import { Boxes, GripVertical, Plus, Search, Trash2 } from 'lucide-react'
+import { Boxes, GripVertical, PanelLeftClose, PanelLeftOpen, Plus, Search, Trash2 } from 'lucide-react'
 import { ReactFlowProvider } from '@xyflow/react'
 import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import type { HostView, ShapeIcon } from '../../../shared/types'
 import { api, askText, attempt, confirm, createTopology, putTopology, useApp, usePick } from '../store'
 import { Segmented, StatusDot } from '../ui'
-import { byGroup, matchHost } from '../views/HostsView'
+import { byGroup } from '../order'
+import { matchHost } from '../views/HostsView'
 import { Editor } from './Editor'
 import { colorHex } from '../colors'
 import { GroupTopologyDialog } from './GroupTopologyDialog'
@@ -96,12 +97,17 @@ export function TopologyView() {
 }
 
 function Palette({ onInsert }: { onInsert(item: DragItem): void }) {
-  const { hosts, groups: hostGroups } = usePick('hosts', 'groups')
+  const { hosts, groups: hostGroups, order } = usePick('hosts', 'groups', 'order')
   const [query, setQuery] = useState('')
   const [scope, setScope] = useState<'all' | 'used'>('all')
+  const [folded, setFolded] = useState(localStorage.getItem('paletteFolded') === 'on')
+  const fold = (): void => {
+    localStorage.setItem('paletteFolded', folded ? 'off' : 'on')
+    setFolded(!folded)
+  }
   const groups = useMemo(
-    () => byGroup(hosts.filter((h) => matchHost(h, query) && (scope === 'all' || h.lastConnectedAt))),
-    [hosts, query, scope]
+    () => byGroup(hosts.filter((h) => matchHost(h, query) && (scope === 'all' || h.lastConnectedAt)), hostGroups, order),
+    [hosts, hostGroups, order, query, scope]
   )
   const row = (h: HostView) => (
     <li key={h.id} draggable onDragStart={drag({ kind: 'host', id: h.id })} data-host={h.label}>
@@ -111,7 +117,11 @@ function Palette({ onInsert }: { onInsert(item: DragItem): void }) {
     </li>
   )
   return (
-    <aside className="palette" aria-label="추가할 항목">
+    <aside className={`palette${folded ? ' folded' : ''}`} aria-label="추가할 항목">
+      <button className="palette-fold" aria-expanded={!folded} aria-label={folded ? '호스트 추가 영역 펼치기' : '호스트 추가 영역 접기'} title={folded ? '호스트 추가 펼치기' : '접기'} onClick={fold}>
+        {folded ? <PanelLeftOpen size={16} /> : <>호스트 추가<PanelLeftClose size={16} /></>}
+      </button>
+      {!folded && <>
       <label className="search"><Search size={14} /><input placeholder="호스트 찾기" aria-label="호스트 찾기" value={query} onChange={(e) => setQuery(e.target.value)} /></label>
       <Segmented<'all' | 'used'> label="호스트 범위" value={scope} onChange={setScope} options={[['all', '전체'], ['used', '접속한 적 있음']]} />
       <div className="palette-hosts">
@@ -135,6 +145,7 @@ function Palette({ onInsert }: { onInsert(item: DragItem): void }) {
           return <button key={icon} draggable onDragStart={drag({ kind: 'shape', icon })} onClick={() => onInsert({ kind: 'shape', icon })} title={label}><Icon size={15} /> <span className="ellipsis">{label}</span></button>
         })}
       </div>
+      </>}
     </aside>
   )
 }

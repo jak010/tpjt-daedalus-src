@@ -235,6 +235,8 @@ export class Connections {
         settled = true
         clearTimeout(timer)
         try {
+          // 접속하는 사이 인증 정보를 고쳤으면 방금 쓴 값이 어디에 속하는지 알 수 없다.
+          if (conn.stale) return resolve()
           if (remember.password) this.store.setSecret(host.id, 'password', remember.password)
           if (remember.passphrase) this.store.setSecret(host.id, 'passphrase', remember.passphrase)
         } catch {
@@ -332,7 +334,8 @@ async function* authenticate(
 ): AsyncGenerator<AnyAuthMethod, void, AuthenticationType[]> {
   const username = host.username
   const cancelled = new Error('인증을 취소했습니다.')
-  const canRemember = store.canStoreSecrets()
+  const passphraseMemory = store.memory(host.id, 'passphrase')
+  const passwordMemory = store.memory(host.id, 'password')
   let left = yield { type: 'none', username }
 
   if (host.auth === 'key') {
@@ -355,7 +358,7 @@ async function* authenticate(
         title: '개인 키 암호',
         message: tries ? '암호가 올바르지 않습니다. 다시 입력하세요.' : path,
         fields: [{ label: '암호', echo: false }],
-        canRemember
+        ...passphraseMemory
       })
       if (!reply) throw cancelled
       passphrase = reply.values[0] ?? ''
@@ -388,7 +391,7 @@ async function* authenticate(
         title: '비밀번호',
         message: triedPassword ? '비밀번호가 올바르지 않습니다. 다시 입력하세요.' : `${username}@${host.address}`,
         fields: [{ label: '비밀번호', echo: false }],
-        canRemember
+        ...passwordMemory
       })
       if (!reply) throw cancelled
       password = reply.values[0] ?? ''

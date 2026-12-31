@@ -76,7 +76,8 @@ input[type='checkbox'] { width: auto; accent-color: var(--accent); }
 .card { display: flex; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 11px 8px 11px 14px; }
 .card:hover { border-color: #46506a; }
 .card-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.card-title { display: flex; align-items: center; gap: 8px; }
+.card-title { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
+:is(.card-title, .who) .tag { min-width: 0; overflow-wrap: anywhere; }
 .card-title b, .card code { min-width: 0; overflow-wrap: anywhere; }
 .card-actions { display: flex; align-items: flex-start; }
 .tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
@@ -158,6 +159,11 @@ progress::-webkit-progress-bar { background: var(--hover); border-radius: 3px; }
 .topo-tabs .link { align-self: center; }
 .topo-body { flex: 1; display: flex; min-height: 0; }
 .palette { width: 222px; flex: none; border-right: 1px solid var(--line); background: var(--panel); padding: 10px; display: flex; flex-direction: column; gap: 9px; min-height: 0; }
+.palette-fold { flex: none; justify-content: space-between; padding: 2px 4px; background: none; border-color: transparent; color: var(--muted); font-size: 12.5px; font-weight: 600; }
+.palette-fold:hover { background: var(--hover); color: var(--text); }
+/* 접으면 띠 전체가 펼치는 버튼이 된다. */
+.palette.folded { width: 36px; padding: 4px; }
+.folded .palette-fold { flex: 1; align-items: flex-start; justify-content: center; padding: 8px 0; }
 .palette .search { flex: none; }
 .palette-hosts { flex: 1; overflow: auto; min-height: 60px; display: flex; flex-direction: column; gap: 8px; }
 .palette h4, .palette li { display: flex; align-items: center; gap: 7px; font-size: 12.5px; border-radius: 6px; padding: 2px 2px 2px 4px; cursor: grab; }
@@ -182,6 +188,12 @@ progress::-webkit-progress-bar { background: var(--hover); border-radius: 3px; }
 .inspector .field { flex: none; }
 .swatches { display: grid; grid-template-columns: repeat(auto-fill, 22px); gap: 8px; padding: 3px; }
 .swatches + small { margin-top: 2px; }
+/* 메모의 기본 글자색 */
+:root { --memo: color-mix(in srgb, var(--accent) 65%, var(--text)); }
+.memo-color { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: -6px; }
+.memo-color .quiet { padding: 3px 6px; font-size: 12px; }
+.memo-color .field { width: 100%; }
+.memo-color .field > span { display: none; }
 .custom-color { display: flex; gap: 8px; align-items: center; }
 .custom-color input[type='color'] { width: 38px; height: 30px; padding: 2px; flex: none; }
 .custom-color input:not([type='color']) { font-family: var(--mono); }
@@ -206,7 +218,13 @@ button.quiet:hover:not(:disabled) { background: var(--hover); color: var(--text)
 :is(.canvas, .preview-canvas) .react-flow__node { padding: 0; border: 0; background: none; border-radius: var(--radius); box-shadow: none; width: auto; text-align: left; color: var(--text); font-size: 13px; }
 .node { --c: #46506a; width: 100%; height: 100%; display: flex; align-items: center; gap: 10px; padding: 0 12px; background: var(--raised); border: 1.5px solid var(--c, #46506a); border-radius: var(--radius); }
 .node > svg { color: color-mix(in srgb, var(--c) 55%, var(--text)); flex: none; }
-.node-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.node-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.node-name { display: flex; align-items: center; gap: 8px; line-height: 17px; }
+.node-name b { flex: 1; }
+.node-memo { font-size: 11px; line-height: 14px; color: var(--memo); }
+.node-memo-mark { flex: none; color: var(--accent); }
+/* 높이 60px 안에 이름, 주소, 메모 한 줄씩과 그 사이 간격이 들어간다. 더 긴 주소는 툴팁과 속성 창에서 본다. */
+.node-text code { line-height: 13px; overflow-wrap: anywhere; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .node.selected, .group-node.selected { outline: 2px solid var(--accent); outline-offset: 2px; }
 .node.missing { border-style: dashed; opacity: .65; }
 .shape-node { background: var(--panel); justify-content: center; }
@@ -229,7 +247,9 @@ button.quiet:hover:not(:disabled) { background: var(--hover); color: var(--text)
 .members > ul, .members > p { padding: 0 8px; margin: 0; }
 .folds li { display: flex; align-items: center; gap: 10px; min-height: 32px; padding: 0 0 0 8px; border-radius: 6px; }
 .folds li:hover { background: var(--raised); }
-.folds li .name { flex: 0 1 220px; }
+.folds .tag { background: color-mix(in srgb, var(--text) 10%, transparent); }
+.who { flex: 0 1 260px; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
+.who .name { max-width: 100%; }
 .previews { display: grid; gap: 12px; padding: 4px 14px 12px; }
 .preview { position: relative; margin: 0; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; background: var(--bg); }
 .preview-canvas { position: relative; width: 100%; }
@@ -272,7 +292,7 @@ button.quiet:hover:not(:disabled) { background: var(--hover); color: var(--text)
 .chooser.end .popover { left: auto; right: 0; }
 .dot.up { background: none; border: 2px solid var(--ok, #5fc992); }
 .status-text { flex: none; font-size: 11px; color: var(--muted); }
-.status-text:is(.up, .connected) { color: #5fc992; } .status-text.failed { color: var(--bad); }
+.status-text.connected { color: #5fc992; } .status-text.failed { color: var(--bad); }
 .health { display: flex; align-items: center; gap: 2px; white-space: nowrap; }
 .busy svg { animation: spin 1s linear infinite; }
 @keyframes spin { to { rotate: 360deg; } }
@@ -284,6 +304,7 @@ button.square { width: 32px; height: 32px; padding: 0; flex: none; }
 .topo-body { position: relative; }
 @media (max-width: 960px) {
   .inspector { position: absolute; z-index: 6; inset: auto 0 0 222px; width: auto; max-height: 50%; border-top: 1px solid var(--line); box-shadow: 0 -8px 30px #0008; }
+  .palette.folded ~ * .inspector, .palette.folded ~ .inspector { left: 36px; }
 }
 /* 편집창이 열려 있는 호스트 */
 .card[aria-current='true'] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
@@ -292,10 +313,10 @@ button.square { width: 32px; height: 32px; padding: 0; flex: none; }
 @container page (max-width: 930px) {
   .folds li { flex-wrap: wrap; gap: 2px 10px; padding: 4px 0 4px 26px; }
   .folds li > .dot { margin-left: -18px; }
-  .folds li .name { flex: 1 1 0; }
+  .who { flex: 1 1 0; }
   .folds li::after { content: ''; order: 1; flex-basis: 100%; }
   .folds li > :is(code, .os, .tag) { order: 2; flex: 0 1 auto; }
-  .folds li > :is(.name, code, .os, .tag) { white-space: normal; overflow-wrap: anywhere; }
+  .folds li :is(.name, code, .os, .tag) { white-space: normal; overflow-wrap: anywhere; }
 }
 /* 창이 좁거나 화면을 크게 키우면 편집창을 목록 위에 띄워 목록이 찌그러지거나 편집창이 창 밖으로 밀리지 않게 한다. */
 @media (max-width: 860px) {
@@ -342,3 +363,19 @@ button.square { width: 32px; height: 32px; padding: 0; flex: none; }
 .host-fold { max-width: 100%; margin-left: -8px; padding: 4px 8px; gap: 7px; font: inherit; color: inherit; }
 .host-fold:hover:not(:disabled) { background: var(--raised); }
 .host-fold:disabled { opacity: 1; cursor: default; }
+.grid-menu hr { width: 100%; margin: 0; border: 0; border-top: 1px solid var(--line); }
+.popover:has(.grid-menu) { max-height: calc(100vh - 170px); overflow-y: auto; }
+/* 직접 정렬: 끌어다 놓을 자리를 선으로 보여준다. */
+.sort-head { display: flex; align-items: center; gap: 4px; }
+.sort-grip { cursor: grab; color: #66718a; }
+[draggable='true']:is(.card, .folds li, .sort-head, .fold-head) { cursor: grab; }
+[data-drop] { position: relative; }
+[data-drop]::before { content: ''; position: absolute; z-index: 3; border-radius: 2px; background: var(--accent); pointer-events: none; }
+[data-drop^='y']::before { left: 0; right: 0; height: 3px; }
+[data-drop='y-before']::before { top: -2px; }
+[data-drop='y-after']::before { bottom: -2px; }
+[data-drop^='x']::before { top: 0; bottom: 0; width: 3px; }
+[data-drop='x-before']::before { left: -7px; }
+[data-drop='x-after']::before { right: -7px; }
+.menu [aria-checked='true'] { background: var(--hover); }
+.field :is(input, select):disabled { opacity: .55; cursor: not-allowed; }
