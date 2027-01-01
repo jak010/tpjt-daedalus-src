@@ -1,4 +1,4 @@
-import type { Color, EdgeStyle, HostGroup, HostView, ShapeIcon, TopoEdge, TopoNode, Topology } from '../../../shared/types'
+import { hostAddress, osOf, type Color, type EdgeStyle, type HostGroup, type HostView, type ShapeIcon, type TopoEdge, type TopoNode, type Topology } from '../../../shared/types'
 
 /** React Flow가 덧붙이는 실행 중 상태를 포함한 노드/연결선 */
 export type FlowNode = TopoNode & { selected?: boolean; measured?: { width?: number; height?: number }; dragging?: boolean; resizing?: boolean }
@@ -6,26 +6,45 @@ export type FlowEdge = TopoEdge & { selected?: boolean }
 export type Point = { x: number; y: number }
 export type Rect = Point & { width: number; height: number }
 
-export const HOST_SIZE = { width: 200, height: 60 }
-/** 카드에서 아이콘과 여백이 차지하는 폭, 주소 글꼴의 한 글자 폭, 더는 늘리지 않는 폭 */
-const [CARD_SIDES, CHAR, MAX_HOST] = [55, 6.95, 520]
-type Address = Pick<HostView, 'username' | 'address' | 'memo'>
-const addressLength = (h: Address): number => h.username.length + 1 + h.address.length
-/** 접속 정보가 한 줄에 들어가는 카드 폭. 양 끝과 가운데(위아래 연결점)가 모두 20px 격자에 놓이도록 40px씩 늘린다. */
-export const hostWidth = (h: Address): number =>
-  Math.min(MAX_HOST, Math.max(HOST_SIZE.width, Math.ceil((CARD_SIDES + addressLength(h) * CHAR) / 40) * 40))
+/** 호스트 카드의 폭과 가장 낮은 높이. 일반적인 IPv4 접속 정보가 한 줄에 들어가는 폭이다. */
+export const HOST_SIZE = { width: 240, height: 60 }
+/** 카드에서 글자가 들어가는 폭. 아이콘과 여백을 뺀 값이다. */
+const ROOM = HOST_SIZE.width - 55
+type Card = Pick<HostView, 'label' | 'username' | 'address' | 'port' | 'os' | 'osDetected' | 'memo'>
+
+/** 폭에 맞춰 나눈 줄. 되도록 공백이나 - . _ @ 뒤에서 나누고, 그래도 길면 글자 사이를 나눈다. */
+function wrap(text: string, room: number, widthOf: (char: string) => number): string[] {
+  const measure = (part: string): number => [...part].reduce((sum, c) => sum + widthOf(c), 0)
+  const lines = ['']
+  for (const part of text.match(/[^\s\-._@]*[\s\-._@]|[^\s\-._@]+/g) ?? []) {
+    if (lines.at(-1) && measure(lines.at(-1)! + part.trimEnd()) > room) lines.push('')
+    for (const c of part) {
+      if (c.trim() && measure(lines.at(-1)! + c) > room) lines.push('')
+      lines[lines.length - 1] += c
+    }
+  }
+  return lines.map((line) => line.trim())
+}
+/** 이름(굵은 13px)의 줄. 오른쪽 상태 점의 자리를 빼고, 글자 폭은 넉넉히 어림한다. */
+export const labelLines = (label: string): string[] =>
+  wrap(label.trim(), ROOM - 16, (c) => (c > '\u10ff' ? 13 : /[mwMW@%]/.test(c) ? 12.5 : /[A-Z]/.test(c) ? 10 : /[ijlrtfI\s.,:;|!'()[\]\-]/.test(c) ? 6 : 8.3))
+/** 접속 정보(고정폭 글꼴)의 줄. 한 줄에 안 들어가면 @ 뒤에서 먼저 나눈다. */
+export const addressLines = (h: Pick<HostView, 'username' | 'address' | 'port'>): string[] => {
+  const text = hostAddress(h)
+  const fit = (part: string): string[] => wrap(part, ROOM, () => 6.95)
+  return fit(text).length === 1 ? [text] : [...fit(`${h.username}@`), ...fit(text.slice(h.username.length + 1))]
+}
 
 /** 카드에 보여주는 메모의 최대 줄 수. 더 길면 줄이고 툴팁과 속성 창에서 보게 한다. */
 const MAX_MEMO = 8
-/** 메모(11px)의 폭. 글꼴을 재지 않고 넉넉히 어림한다. */
+/** OS와 메모(11px)의 폭. 글꼴을 재지 않고 넉넉히 어림한다. */
 const textWidth = (text: string): number => [...text].reduce((sum, c) => sum + (c.length > 1 ? 15 : c > '\u10ff' ? 11 : 7), 0)
-/** 메모가 카드 안에서 차지하는 줄 수. 한글은 글자마다, 나머지는 낱말마다 줄을 바꾼다. */
-export function memoLines(h: Address): number {
-  const memo = h.memo?.trim()
-  if (!memo) return 0
-  const room = hostWidth(h) - CARD_SIDES
+/** OS나 메모가 카드 안에서 차지하는 줄 수. 한글은 글자마다, 나머지는 낱말마다 줄을 바꾼다. */
+function linesIn(text: string | undefined): number {
+  if (!text?.trim()) return 0
+  const room = ROOM
   let lines = 0
-  for (const paragraph of memo.split('\n')) {
+  for (const paragraph of text.trim().split('\n')) {
     let used = 0
     lines++
     for (const part of paragraph.match(/\s+|[^\s\u{1100}-\u{10ffff}]+|./gu) ?? []) {
@@ -39,21 +58,21 @@ export function memoLines(h: Address): number {
       }
     }
   }
-  return Math.min(MAX_MEMO, lines)
+  return lines
 }
-/** 이름, 주소, 메모가 모두 들어가는 카드 높이. 줄 높이와 간격은 styles.css의 .node-text와 같다. */
-export const hostHeight = (h: Address): number => {
-  const address = CARD_SIDES + addressLength(h) * CHAR > MAX_HOST ? 2 : 1
-  const lines = memoLines(h)
-  return Math.max(HOST_SIZE.height, Math.ceil((9 + 17 + 3 + address * 13 + (lines ? 3 + lines * 14 : 0)) / 20) * 20)
+export const memoLines = (h: Pick<HostView, 'memo'>): number => Math.min(MAX_MEMO, linesIn(h.memo))
+/** 이름, 주소, OS, 메모가 모두 들어가는 카드 높이. 줄 높이와 간격은 styles.css의 .node-text와 같다. */
+const hostHeight = (h: Card): number => {
+  const [label, address, os, memo] = [labelLines(h.label).length, addressLines(h).length, linesIn(osOf(h)), memoLines(h)]
+  return Math.max(HOST_SIZE.height, Math.ceil((9 + label * 17 + 3 + address * 13 + (os ? 3 + os * 14 : 0) + (memo ? 3 + memo * 14 : 0)) / 20) * 20)
 }
-const hostSize = (h: Address): { width: number; height: number } => ({ width: hostWidth(h), height: hostHeight(h) })
+const hostSize = (h: Card): { width: number; height: number } => ({ width: HOST_SIZE.width, height: hostHeight(h) })
 // 격자(10, 20px)의 배수로 두어, 상자를 옮겨도 안의 호스트가 격자에서 어긋나지 않게 한다.
 const PAD = 20
 const HEADER = 40
 const GAP = 20
 
-export const DEFAULT_EDGE: EdgeStyle = { label: '', line: 'solid', arrow: 'none', path: 'curve', color: 'slate' }
+export const DEFAULT_EDGE: EdgeStyle = { label: '', line: 'solid', arrow: 'none', path: 'straight', color: 'slate' }
 
 const newId = (): string => crypto.randomUUID()
 /** 노드 배열은 바꾸지 않고 새로 만들어 쓰므로, 배열마다 한 번만 색인한다. */
@@ -344,14 +363,14 @@ function freeSlot(nodes: FlowNode[], boxId: string, size: { width: number; heigh
   }
 }
 /**
- * 호스트 카드의 폭을 접속 정보에, 높이를 메모에 맞춘다. 달라진 만큼 오른쪽과 아래 항목을 옮기고
+ * 호스트 카드의 폭을 모두 같게 하고, 높이를 안에 든 글자에 맞춘다. 달라진 만큼 오른쪽과 아래 항목을 옮기고
  * 상자 크기도 맞춰, 줄과 열의 간격을 그대로 지킨다. 바뀐 것이 없으면 받은 배열을 그대로 돌려준다.
  */
-export const fitHosts = (nodes: FlowNode[], hosts: (Address & { id: string })[]): FlowNode[] => {
+export const fitHosts = (nodes: FlowNode[], hosts: (Card & { id: string })[]): FlowNode[] => {
   const byHost = new Map(hosts.map((h) => [h.id, h]))
-  return fitAxis(fitAxis(nodes, byHost, 'x', 'width', hostWidth, 160), byHost, 'y', 'height', hostHeight, 100)
+  return fitAxis(fitAxis(nodes, byHost, 'x', 'width', () => HOST_SIZE.width, 160), byHost, 'y', 'height', hostHeight, 100)
 }
-function fitAxis(nodes: FlowNode[], byHost: Map<string, Address>, axis: 'x' | 'y', side: 'width' | 'height', want: (h: Address) => number, minBox: number): FlowNode[] {
+function fitAxis(nodes: FlowNode[], byHost: Map<string, Card>, axis: 'x' | 'y', side: 'width' | 'height', want: (h: Card) => number, minBox: number): FlowNode[] {
   const size = new Map<string, number>()
   for (const n of nodes) {
     const host = n.type === 'host' ? byHost.get(n.data.hostId) : undefined

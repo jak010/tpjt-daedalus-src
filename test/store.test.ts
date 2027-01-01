@@ -2,7 +2,7 @@ import { mkdtempSync, readdirSync, readFileSync, renameSync, statSync, writeFile
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test } from 'vitest'
-import { importFromOldName, Store, type Cipher } from '../src/main/store'
+import { importFromOldName, maskSecret, Store, type Cipher } from '../src/main/store'
 import type { HostInput } from '../src/shared/types'
 
 const cipher: Cipher = {
@@ -106,4 +106,11 @@ test('이전 이름(thirdeye)의 데이터를 처음 한 번만 복사하고 원
   const target = dir()
   importFromOldName(broken, target)
   expect(new Store(target, cipher).warning).toBeTruthy()
+})
+
+test('비밀번호는 앞뒤 일부만 남기고 가린다', () => {
+  expect(maskSecret('sunny-day-2027')).toBe('sun••••027')
+  expect(maskSecret('hunter22')).toBe('hu••••22')
+  expect(maskSecret('abc12')).toBe('a••••2')
+  expect(maskSecret('abc')).toBe('••••')
 })

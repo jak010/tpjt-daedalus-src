@@ -1,10 +1,15 @@
 import { KeyRound, Pencil, Plus } from 'lucide-react'
 import { useState } from 'react'
-import type { AuthKind, AuthTemplate, AuthTemplateView } from '../../../shared/types'
+import type { AuthKind, AuthTemplate, AuthTemplateView, Host } from '../../../shared/types'
 import { api, attempt, confirm, reloadHosts, usePick } from '../store'
 import { Drawer, Field, Segmented } from '../ui'
 
 export const AUTH_LABEL: Record<AuthKind, string> = { auto: '자동', password: '비밀번호', key: '개인 키' }
+/** 호스트의 인증 방식. 어느 것으로 로그인하는지 알 수 있게 연결한 로그인 정보나 키 파일의 이름을 덧붙인다. */
+export const authText = (h: Host, auths: AuthTemplate[]): string => {
+  const source = auths.find((a) => a.id === h.authId)?.name ?? (h.auth === 'key' ? h.keyPath?.split(/[\\/]/).pop() : undefined)
+  return AUTH_LABEL[h.auth] + (source ? ` (${source})` : '')
+}
 const summary = (a: AuthTemplate): string => [a.username ?? '사용자 이름은 호스트마다', AUTH_LABEL[a.auth], a.keyPath].filter(Boolean).join(' · ')
 
 export interface AuthFieldsValue {

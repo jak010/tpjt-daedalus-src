@@ -1,11 +1,12 @@
 import { Handle, NodeResizer, Position, type Node, type NodeProps } from '@xyflow/react'
 import { Boxes, Cloud, Cog, Database, HardDrive, Server, ServerOff, Shield, StickyNote, User, type LucideIcon } from 'lucide-react'
-import { osOf, type Color, type GroupNodeDoc, type HostNodeDoc, type ShapeIcon, type ShapeNodeDoc } from '../../../shared/types'
+import { hostAddress, osOf, type Color, type GroupNodeDoc, type HostNodeDoc, type ShapeIcon, type ShapeNodeDoc } from '../../../shared/types'
 import { createContext, useContext } from 'react'
 import { useApp } from '../store'
 import { colorHex, memoStyle } from '../colors'
 import { StatusDot } from '../ui'
-import { memoLines } from './graph'
+import { authText } from '../views/AuthsView'
+import { addressLines, labelLines, memoLines } from './graph'
 
 /** 목록에서 캔버스로 끌어올 때 주고받는 데이터 */
 export const DRAG_MIME = 'application/x-daedalus-node'
@@ -34,17 +35,23 @@ const tint = (color?: Color): React.CSSProperties => ({ '--c': color ? colorHex(
 
 export function HostNode({ data, selected }: NodeProps<Node<HostNodeDoc['data'], 'host'>>) {
   const host = useApp((s) => s.hosts.find((h) => h.id === data.hostId))
+  const via = useApp((s) => s.hosts.find((h) => h.id === host?.jumpHostId)?.label)
+  const showMemo = useApp((s) => s.topoMemo)
+  const auth = useApp((s) => host && authText(host, s.auths))
+  // 그림을 단순하게 두려고 노드에서 뺀 정보는 툴팁으로 보여준다. 가린 비밀번호는 넣지 않는다.
+  const tip = host && [host.label, hostAddress(host), `인증: ${auth}`, via && `경유: ${via}`, osOf(host) && `OS: ${osOf(host)}`, host.tags.length && `태그: ${host.tags.join(', ')}`, host.memo, '더블클릭하면 접속합니다'].filter(Boolean).join('\n')
   return (
-    <div className={`node host-node${selected ? ' selected' : ''}${host ? '' : ' missing'}`} style={tint(data.color)} title={host ? [`${host.username}@${host.address}`, osOf(host), host.memo, '더블클릭하면 접속합니다'].filter(Boolean).join('\n') : undefined}>
+    <div className={`node host-node${selected ? ' selected' : ''}${host ? '' : ' missing'}`} style={tint(data.color)} title={tip}>
       {host ? <Server size={18} /> : <ServerOff size={18} />}
       <div className="node-text">
         <div className="node-name">
-          <b className="ellipsis">{host?.label ?? data.label}</b>
+          {host ? <b>{labelLines(host.label).join('\n')}</b> : <b className="ellipsis">{data.label}</b>}
           {host && <StatusDot hostId={host.id} />}
         </div>
-        {/* 카드 폭은 주소에, 높이는 메모에 맞춘다(fitHosts). 그래도 안 들어가면 @ 뒤에서 줄을 바꿔 주소가 잘리지 않게 한다. */}
-        <code>{host ? <>{host.username}@<wbr />{host.address}</> : '삭제된 호스트'}</code>
-        {host?.memo?.trim() && <span className="node-memo" style={{ ...memoStyle(host.memoColor), WebkitLineClamp: memoLines(host) }}>{host.memo.trim()}</span>}
+        {/* 카드 폭은 모두 같다. 긴 글자는 카드 높이를 정할 때(fitHosts)와 똑같이 줄을 나눠 보여준다. */}
+        <code>{host ? addressLines(host).join('\n') : '삭제된 호스트'}</code>
+        {host && osOf(host) && <span className="node-os">{osOf(host)}</span>}
+        {showMemo && host?.memo?.trim() && <span className="node-memo" style={{ ...memoStyle(host.memoColor), WebkitLineClamp: memoLines(host) }}>{host.memo.trim()}</span>}
       </div>
       <Handles />
     </div>

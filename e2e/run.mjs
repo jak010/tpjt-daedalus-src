@@ -60,12 +60,12 @@ try {
       await page.getByLabel('주소', { exact: true }).fill('127.0.0.1')
       await page.getByLabel('사용자 이름').fill(userInfo().username)
       await page.getByLabel('포트', { exact: true }).fill(String(port))
-      await page.getByLabel('표시 이름').fill(label)
+      await page.getByLabel('라벨').fill(label)
       await page.getByRole('radio', { name: '개인 키' }).click()
       await page.getByLabel('개인 키 파일').fill(key)
       if (jump) await page.getByLabel('점프 호스트').selectOption({ label: jump })
       await page.getByLabel('그룹').fill('운영')
-      await page.getByLabel('태그', { exact: true }).fill('seoul')
+      await page.getByRole('textbox', { name: '태그', exact: true }).fill('seoul')
       if (jump) await shot('host-form')
       await button('저장').click()
       await page.getByRole('article').filter({ hasText: label }).waitFor()
@@ -153,7 +153,7 @@ try {
     await wire('bastion', 'db-01')
     await page.getByRole('radio', { name: '점선' }).click()
     await poll(() => doc().edges.length === 2 && doc().edges[1].data.line === 'dashed', '연결선 저장')
-    assert.deepEqual({ ...doc().edges[0].data }, { label: 'ssh', line: 'solid', arrow: 'end', path: 'curve', color: 'slate' })
+    assert.deepEqual({ ...doc().edges[0].data }, { label: 'ssh', line: 'solid', arrow: 'end', path: 'straight', color: 'slate' })
   })
 
   await step('여러 개를 선택해 그룹으로 묶고, 실행 취소와 다시 실행을 한다', async () => {

@@ -16,7 +16,7 @@ const drawn = (nodes: FlowNode[], e: FlowEdge) => {
     const n = nodes.find((x) => x.id === id)!
     const p = nodes.find((x) => x.id === n.parentId)?.position ?? { x: 0, y: 0 }
     const [x, y, w, ht] = [n.position.x + p.x, n.position.y + p.y, n.width!, n.height!]
-    return { side, x: side === 'left' ? x - 4.5 : side === 'right' ? x + w + 4.5 : x + w / 2, y: side === 'top' ? y - 4.5 : side === 'bottom' ? y + ht + 4.5 : y + ht / 2 }
+    return { side, x: side === 'left' ? x - 4.5 : side === 'right' ? x + w + 4.5 : x + w / 2, y: side === 'top' ? y - 4.5 : side === 'bottom' ? y + ht + 4.5 : y + (n.type === 'host' ? 30 : ht / 2) }
   }
   return stepPoints(end(e.source, e.sourceHandle as Side), end(e.target, e.targetHandle as Side), e.data.bend!)!
 }
@@ -32,6 +32,13 @@ test('마주 보는 면끼리 곧게 잇고, 어긋나면 격자선 위에서 �
     for (const [p, q] of legs(nodes, e)) expect(p.x === q.x || p.y === q.y).toBe(true)
     for (const p of drawn(nodes, e).slice(1, -1)) expect(p.x % 20 === 0 || p.y % 20 === 0).toBe(true)
   }
+})
+
+test('높이가 다른 호스트도 윗줄을 맞추면 곧게 잇는다', () => {
+  const nodes = [h('a', 0, 0), { ...h('tall', 400, 0), height: 140 }]
+  const [e] = arrangeEdges(nodes, [line('1', 'a', 'tall')], new Set(['1']))
+  expect([sides(e), e.data.bend]).toEqual(['right>left', expect.any(Number)])
+  expect(drawn(nodes, e)).toHaveLength(2)
 })
 
 test('사이에 낀 호스트를 가로지르지 않고 돌아간다', () => {

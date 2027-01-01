@@ -1,7 +1,7 @@
 import { ConnectionMode, ReactFlow, type Node, type ReactFlowInstance } from '@xyflow/react'
 import { useEffect, useMemo, useRef } from 'react'
 import type { Topology } from '../../../shared/types'
-import { useApp } from '../store'
+import { useDrawnHosts } from '../store'
 import { fitHosts, sizeOf } from './graph'
 import { arrangeEdges } from './route'
 import { edgeTypes, nodeTypes, toViewEdge } from './view'
@@ -11,7 +11,7 @@ const FIT = { maxZoom: 1, padding: `${MARGIN}px` } as const
 
 /** 토폴로지의 현재 모습을 줄여서 보여준다. 누르면 onOpen을 부른다. */
 export function TopologyPreview({ topology, onOpen }: { topology: Topology; onOpen(): void }) {
-  const hosts = useApp((s) => s.hosts)
+  const hosts = useDrawnHosts()
   // 편집 화면을 열었을 때와 같은 모습으로 보여준다.
   const nodes = useMemo(() => fitHosts(topology.nodes, hosts), [topology.nodes, hosts])
   const edges = useMemo(() => {

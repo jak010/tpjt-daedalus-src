@@ -1,4 +1,4 @@
-import { absolute, isInside, sizeOf, type FlowEdge, type FlowNode, type Point, type Rect } from './graph'
+import { absolute, HOST_SIZE, isInside, sizeOf, type FlowEdge, type FlowNode, type Point, type Rect } from './graph'
 
 export type Side = 'left' | 'right' | 'top' | 'bottom'
 export interface End extends Point { side: Side }
@@ -72,9 +72,11 @@ const onTop = (p: Rect, q: Rect): boolean => {
 }
 const crosses = (p: Rect, q: Rect): boolean => flat(p) !== flat(q) && touches(p, q)
 
-const endOf = (r: Rect, side: Side): End => {
-  if (side === 'left') return { side, x: r.x - HANDLE, y: r.y + r.height / 2 }
-  if (side === 'right') return { side, x: r.x + r.width + HANDLE, y: r.y + r.height / 2 }
+/** 좌우 연결점의 높이. 호스트는 높이가 달라도 윗줄을 맞추면 선이 곧도록 위에서 같은 거리에 둔다. styles.css의 .host-node와 같다. */
+type Block = Rect & { port: number }
+const endOf = (r: Block, side: Side): End => {
+  if (side === 'left') return { side, x: r.x - HANDLE, y: r.y + r.port }
+  if (side === 'right') return { side, x: r.x + r.width + HANDLE, y: r.y + r.port }
   if (side === 'top') return { side, x: r.x + r.width / 2, y: r.y - HANDLE }
   return { side, x: r.x + r.width / 2, y: r.y + r.height + HANDLE }
 }
@@ -112,7 +114,10 @@ const TURN = 40
  * 한 곳에서 갈라지거나 한 곳으로 모이는 선은 줄기를 함께 쓴다. ids에 없는 선은 건드리지 않고 피하기만 한다.
  */
 export function arrangeEdges(nodes: FlowNode[], edges: FlowEdge[], ids: Set<string>): FlowEdge[] {
-  const rects = new Map(nodes.map((n) => [n.id, { ...absolute(nodes, n.id), ...sizeOf(n) }]))
+  const rects = new Map(nodes.map((n): [string, Block] => {
+    const size = sizeOf(n)
+    return [n.id, { ...absolute(nodes, n.id), ...size, port: (n.type === 'host' ? HOST_SIZE.height : size.height) / 2 }]
+  }))
   const solid = nodes.filter((n) => n.type !== 'group').map((n) => ({ id: n.id, near: grow(rects.get(n.id)!, 8) }))
   const boxes = nodes.filter((n) => n.type === 'group').map((n) => ({ id: n.id, rect: rects.get(n.id)! }))
 

@@ -1,14 +1,14 @@
 import { ArrowDownUp, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Download, FileDown, FileUp, FolderSync, Pencil, Plus, RefreshCw, Search, SquareTerminal, Tag } from 'lucide-react'
 import { useEffect, useMemo, useState, type ReactNode, useRef } from 'react'
 import { flushSync } from 'react-dom'
-import { osOf, type ConfigCandidate, type HostInput, type HostView, type SetupPreview, type Color } from '../../../shared/types'
+import { hostAddress, osOf, type ConfigCandidate, type HostInput, type HostView, type SetupPreview, type Color } from '../../../shared/types'
 import { api, attempt, checkHealth, confirm, openSftp, openTerminal, reloadHosts, reloadSetup, setHealthOn, toast, useApp, usePick } from '../store'
 import { colorHex, customColors, MemoColor, memoStyle } from '../colors'
 import { byGroup } from '../order'
-import { AuthFields, AuthSelect, secretInput, type AuthFieldsValue } from './AuthsView'
+import { authText, AuthFields, AuthSelect, secretInput, type AuthFieldsValue } from './AuthsView'
 import { groupAreas, UNASSIGNED, type Area } from '../topology/graph'
 import { dragItem, dropItem, Grip, OrderMenu, type Sortable } from './Sortable'
-import { Drawer, Field, Modal, Popover, StatusDot } from '../ui'
+import { Drawer, Field, MemoToggle, Modal, Popover, StatusDot } from '../ui'
 
 export const matchHost = (h: HostView, query: string): boolean => {
   const q = query.trim().toLowerCase()
@@ -76,18 +76,37 @@ function Board({ areas, card }: { areas: { area?: Area; hosts: HostView[] }[]; c
   )
 }
 
-export const Tags = ({ tags }: { tags: string[] }) => tags.map((t) => <span key={t} className="tag">{t}</span>)
+export const Tags = ({ tags }: { tags: string[] }) => <span className="tag-line" role="group" aria-label="태그">{tags.map((t) => <span key={t} className="tag">{t}</span>)}</span>
 
-export const hostAddress = (h: HostView): string => `${h.username}@${h.address}${h.port === 22 ? '' : `:${h.port}`}`
+/** 목록의 OS와 경유 호스트. 값이 없어도 칸을 남겨 다른 호스트와 열이 맞게 한다. */
+export const HostOs = ({ host }: { host: HostView }) => <span className="os">{osOf(host)}</span>
+export const HostVia = ({ label }: { label?: string }) => <span className="via-slot">{label && <span className="tag via">{label} 경유</span>}</span>
+
+/** 카드에 보이는 호스트 정보. 라벨을 제목으로 두고, 나머지는 접속 정보부터 모든 카드가 같은 순서로 보여주며, 값이 없으면 줄표로 표시한다. */
+function HostInfo({ host }: { host: HostView }) {
+  const os = osOf(host)
+  const { auths, hostMemo } = usePick('auths', 'hostMemo')
+  const none = <span className="none" aria-label="없음">–</span>
+  return (
+    <dl className="card-info">
+      <dt>접속</dt><dd>{hostAddress(host)}</dd>
+      <dt>인증</dt><dd title={host.auth === 'key' ? host.keyPath : undefined}>{authText(host, auths)}{host.auth === 'password' && ` · ${host.username} / ${host.passwordHint ?? '접속할 때 입력'}`}</dd>
+      <dt>OS</dt><dd className={os && 'os'}>{os || none}</dd>
+      {hostMemo && <div className="memo"><dt>메모</dt><dd style={memoStyle(host.memoColor)}>{host.memo || none}</dd></div>}
+    </dl>
+  )
+}
 
 /** 호스트 목록에서 공통으로 쓰는 버튼. 행의 더블클릭(접속)과 겹치지 않게 한다. */
 export function HostActions({ host, editing, sort, onEdit }: { host: HostView; editing: boolean; sort?: Sortable; onEdit(): void }) {
+  const manual = useApp((s) => s.order) === 'manual'
   return (
     <div className="host-actions" onDoubleClick={(e) => e.stopPropagation()}>
       <button className="icon" data-tip={editing ? '편집 닫기' : '편집'} aria-label={`${host.label} 편집`} aria-pressed={editing} onClick={onEdit}><Pencil size={15} /></button>
       <button className="icon" data-tip="SFTP" aria-label={`${host.label} SFTP`} onClick={() => openSftp(host.id)}><FolderSync size={16} /></button>
       <button className="icon" data-tip="터미널" aria-label={`${host.label} 접속`} onClick={() => openTerminal(host.id)}><SquareTerminal size={16} /></button>
-      <Grip item={sort} label={host.label} />
+      {/* 옮길 수 없는 호스트도 버튼 자리를 비워 두어 열이 어긋나지 않게 한다. */}
+      {sort ? <Grip item={sort} label={host.label} /> : manual && <span className="grip-space" />}
     </div>
   )
 }
@@ -149,6 +168,7 @@ export function HostsView() {
               {allFolded ? <ChevronsUpDown size={16} /> : <ChevronsDownUp size={16} />}
             </button>
           )}
+          {!!hosts.length && <MemoToggle where="hostMemo" className="square" />}
           {hosts.length > 1 && <OrderMenu />}
           <HealthControl />
           <TransferMenu />
@@ -183,16 +203,12 @@ export function HostsView() {
               const place: Sortable | undefined = manual && siblings.length > 1 ? { kind: 'hosts', id: h.id, scope: `${id}/${area?.id ?? ''}`, siblings: siblings.map((x) => x.id) } : undefined
               return (
               <article key={h.id} {...dragItem(place)} {...dropItem(place, 'x')} className="card" data-host-id={h.id} aria-current={h.id === editingId || undefined} onDoubleClick={() => openTerminal(h.id)}>
-                <div className="card-main">
-                  <div className="card-title"><StatusDot hostId={h.id} /><b>{h.label}</b><Tags tags={h.tags} /></div>
-                  <code>{hostAddress(h)}</code>
-                  {osOf(h) && <span className="os ellipsis" title={osOf(h)}>{osOf(h)}</span>}
-                  {h.jumpHostId && <div className="tags"><span className="tag via">{labels.get(h.jumpHostId)} 경유</span></div>}
-                  {h.memo && <p className="memo" style={memoStyle(h.memoColor)} title={h.memo}>{h.memo}</p>}
-                </div>
-                <div className="card-actions">
+                <div className="card-head">
                   <HostActions host={h} sort={place} editing={h.id === editingId} onEdit={() => holdHost(h.id, () => setEditing(h.id === editingId ? null : h))} />
+                  <div className="card-title"><StatusDot hostId={h.id} /><b>{h.label}</b></div>
                 </div>
+                <HostInfo host={h} />
+                {(h.jumpHostId || !!h.tags.length) && <div className="card-chips"><HostVia label={h.jumpHostId && labels.get(h.jumpHostId)} /><Tags tags={h.tags} /></div>}
               </article>
               )
             }} />}
@@ -268,7 +284,7 @@ export function HostForm({ host, onClose }: { host?: HostView; onClose(): void }
         </fieldset>
         <fieldset>
           <legend>표시와 분류</legend>
-          <Field label="표시 이름" hint="비워 두면 주소를 사용합니다."><input value={f.label} onChange={(e) => put({ label: e.target.value })} /></Field>
+          <Field label="라벨" hint="비워 두면 주소를 사용합니다."><input value={f.label} onChange={(e) => put({ label: e.target.value })} /></Field>
           <Field label="그룹" hint="없는 이름을 쓰면 새 그룹이 만들어집니다."><input list="host-groups" value={f.group} onChange={(e) => put({ group: e.target.value })} /></Field>
           <datalist id="host-groups">{hostGroups.map((g) => <option key={g.id} value={g.name} />)}</datalist>
           <Field label="태그" hint="쉼표로 구분합니다."><input value={f.tags} onChange={(e) => put({ tags: e.target.value })} /></Field>

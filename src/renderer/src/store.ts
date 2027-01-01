@@ -1,3 +1,4 @@
+import { useMemo } from 'react'
 import { create } from 'zustand'
 import { useShallow } from 'zustand/react/shallow'
 import type { Api } from '../../shared/api'
@@ -67,6 +68,9 @@ interface State {
   /** 호스트 상태를 주기적으로 확인할지 */
   healthOn: boolean
   healthBusy: boolean
+  /** 호스트 카드와 토폴로지 그림에 메모를 보여줄지. 화면마다 따로 정한다. */
+  hostMemo: boolean
+  topoMemo: boolean
   /** 화면 전체의 크기. 1이 100% */
   zoom: number
   /** 다른 화면에서 SFTP로 열어 달라고 한 호스트. SFTP 화면이 처리하고 비운다. */
@@ -78,7 +82,7 @@ interface State {
 export const useApp = create<State>(() => ({
   hosts: [], groups: [], auths: [], topologies: [], forwards: [], forwardStatus: {}, knownHosts: [], connections: {}, transfers: [], prompts: [],
   canStoreSecrets: true, mac: true,
-  active: 'home', view: 'hosts', topologyId: null, tabs: [], panes: [], switcher: false, health: {}, healthOn: localStorage.getItem('health') !== 'off', healthBusy: false, zoom: 1, sftpRequest: null, dialog: null, toast: null
+  active: 'home', view: 'hosts', topologyId: null, tabs: [], panes: [], switcher: false, health: {}, healthOn: localStorage.getItem('health') !== 'off', healthBusy: false, hostMemo: localStorage.getItem('hostMemo') !== 'off', topoMemo: localStorage.getItem('topoMemo') !== 'off', zoom: 1, sftpRequest: null, dialog: null, toast: null
 }))
 /** 필요한 값만 구독한다. 전송 진행률 같은 잦은 변경에 상관없는 화면이 다시 그려지지 않게 한다. */
 export const usePick = <K extends keyof State>(...keys: K[]): Pick<State, K> =>
@@ -104,6 +108,19 @@ export function setHealthOn(on: boolean): void {
   localStorage.setItem('health', on ? 'on' : 'off')
   set({ healthOn: on, health: {} })
   void checkHealth()
+}
+
+// --- 메모 표시 ---
+export function setMemoShown(where: 'hostMemo' | 'topoMemo', on: boolean): void {
+  localStorage.setItem(where, on ? 'on' : 'off')
+  set({ [where]: on })
+}
+const forDrawing = (hosts: HostView[], memo: boolean): HostView[] => (memo ? hosts : hosts.map((h) => (h.memo ? { ...h, memo: undefined } : h)))
+/** 그림에 놓을 호스트. 메모를 숨기면 메모가 없는 것으로 보고 카드 크기와 배치를 정한다. */
+export const drawnHosts = (): HostView[] => forDrawing(get().hosts, get().topoMemo)
+export function useDrawnHosts(): HostView[] {
+  const { hosts, topoMemo } = usePick('hosts', 'topoMemo')
+  return useMemo(() => forDrawing(hosts, topoMemo), [hosts, topoMemo])
 }
 
 export const ZOOMS = [0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75]

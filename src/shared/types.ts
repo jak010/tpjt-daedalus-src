@@ -25,12 +25,16 @@ export interface Host {
   lastConnectedAt?: number
 }
 
-export const osOf = (h: Host): string | undefined => h.os ?? h.osDetected
+export const osOf = (h: Pick<Host, 'os' | 'osDetected'>): string | undefined => h.os ?? h.osDetected
+/** 사용자@주소:포트. IPv6 주소는 포트와 헷갈리지 않게 대괄호로 묶는다. */
+export const hostAddress = (h: Pick<Host, 'username' | 'address' | 'port'>): string => `${h.username}@${h.address.includes(':') ? `[${h.address}]` : h.address}:${h.port}`
 
-/** 렌더러에는 비밀번호 자체가 아니라 저장 여부만 전달한다. */
+/** 렌더러에는 비밀번호 자체가 아니라 저장 여부와 가린 모양만 전달한다. */
 export interface HostView extends Host {
   hasPassword: boolean
   hasPassphrase: boolean
+  /** 비밀번호로 접속하는 호스트에 저장된 비밀번호를 가운데를 가려 보여주는 글자. 연결한 로그인 정보의 것도 포함한다. */
+  passwordHint?: string
 }
 
 export interface HostInput extends Omit<Host, 'id' | 'createdAt' | 'lastConnectedAt' | 'osDetected'> {

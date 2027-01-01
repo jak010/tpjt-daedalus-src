@@ -1,13 +1,15 @@
 import { expect, test } from 'vitest'
 import {
-  absolute, addHost, addHostGroup, addHostInto, addMissingHosts, adopt, fitHosts, areaSources, arrange, buildFromGroups, gapsAround, groupHosts, groupNodes, growAround, memoLines, reparent, settleIn, snapNodes, toDocument, ungroup, type FlowNode
+  absolute, addHost, addressLines, labelLines, addHostGroup, addHostInto, addMissingHosts, adopt, fitHosts, areaSources, arrange, buildFromGroups, gapsAround, groupHosts, groupNodes, growAround, HOST_SIZE, memoLines, reparent, settleIn, snapNodes, toDocument, ungroup, type FlowNode
 } from '../src/renderer/src/topology/graph'
 import type { HostView, Topology } from '../src/shared/types'
 
-const host = (id: string) => ({ id, label: id, username: 'root', address: '10.0.0.1' }) as HostView
+const host = (id: string) => ({ id, label: id, username: 'root', address: '10.0.0.1', port: 22 }) as HostView
 const h = (id: string, x: number, y: number, parentId?: string): FlowNode => ({
   id, type: 'host', position: { x, y }, parentId, width: 200, height: 60, data: { hostId: id, label: id }
 })
+/** 지금 기본 크기로 놓은 호스트 */
+const card = (id: string, x: number, y: number, parentId?: string): FlowNode => ({ ...h(id, x, y, parentId), ...HOST_SIZE })
 const g = (id: string, x: number, y: number, w: number, ht: number, parentId?: string): FlowNode => ({
   id, type: 'group', position: { x, y }, parentId, width: w, height: ht, data: { label: id, color: 'blue' }
 })
@@ -56,7 +58,7 @@ test('목록에서 끌어온 호스트는 놓은 지점의 그룹에 들어간�
   const nodes = addHost([g('G', 100, 100, 500, 400)], host('x'), { x: 300, y: 300 })
   const added = nodes.find((n) => n.type === 'host')!
   expect(added.parentId).toBe('G')
-  expect(absolute(nodes, added.id)).toEqual({ x: 200, y: 270 })
+  expect(absolute(nodes, added.id)).toEqual({ x: 180, y: 270 })
 })
 
 test('호스트 묶음을 끌어오면 모든 구성원이 그룹 영역 안에 놓인다', () => {
@@ -80,7 +82,7 @@ test('그룹으로 만든 그림은 점프 관계를 선으로 잇고 그룹 밖
   const label = (id: string) => nodes.find((n) => n.id === id)!.data.label
   expect(edges.map((e) => `${label(e.source)}>${label(e.target)}`).sort()).toEqual(['b>db', 'b>w1', 'b>w2', 'gw>b'])
   expect(nodes.some((n) => n.data.label === 'etc')).toBe(false)
-  for (const e of edges) expect(absolute(nodes, e.source).x + 200).toBeLessThan(absolute(nodes, e.target).x)
+  for (const e of edges) expect(absolute(nodes, e.source).x + HOST_SIZE.width).toBeLessThan(absolute(nodes, e.target).x)
   const plain = buildFromGroups([G('A')], hosts, false)
   expect(plain.edges).toEqual([])
   expect(plain.nodes.filter((n) => n.type === 'host')).toHaveLength(3)
@@ -152,10 +154,10 @@ test('상자에 걸쳐 놓은 호스트도 들어가고, 상자가 커지며 다
 })
 
 test('고른 상자의 빈자리에 호스트를 넣고, 자리가 없으면 상자를 키운다', () => {
-  let nodes: FlowNode[] = [g('G', 100, 100, 460, 120), h('a', 20, 40, 'G')]
+  let nodes: FlowNode[] = [g('G', 100, 100, 540, 120), card('a', 20, 40, 'G')]
   nodes = addHostInto(nodes, 'G', host('b'))
   const added = (id: string) => nodes.find((n) => n.type === 'host' && n.data.hostId === id)!
-  expect(added('b')).toMatchObject({ parentId: 'G', position: { x: 240, y: 40 } })
+  expect(added('b')).toMatchObject({ parentId: 'G', position: { x: 280, y: 40 } })
   expect(get(nodes, 'G').height).toBe(120)
   nodes = addHostInto(nodes, 'G', host('c'))
   expect(added('c')).toMatchObject({ parentId: 'G', position: { x: 20, y: 120 } })
@@ -202,40 +204,47 @@ test('어긋나게 나란히 놓은 호스트는 한 줄로, 아래에 놓은 �
 })
 
 test('메모가 길면 폭은 그대로 두고 카드를 아래로 늘리며, 아래 항목과 상자를 그만큼 옮긴다', () => {
-  const H = [{ id: 'a', username: 'root', address: '10.0.0.5', memo: '재시작하기 전에 담당자에게 알려 주세요.' }, { id: 'b', username: 'root', address: '10.0.0.6', memo: '짧은 메모' }]
-  const nodes = [g('G', 0, 0, 240, 200), h('a', 20, 40, 'G'), h('b', 20, 120, 'G'), h('out', 0, 240)]
+  const H = [{ id: 'a', label: 'a', username: 'root', address: '10.0.0.5', port: 22, memo: '재시작하기 전에 담당자에게 알려 주세요.' }, { id: 'b', label: 'b', username: 'root', address: '10.0.0.6', port: 22, memo: '짧은 메모' }]
+  const nodes = [g('G', 0, 0, 280, 200), card('a', 20, 40, 'G'), card('b', 20, 120, 'G'), card('out', 0, 240)]
   const next = fitHosts(nodes, H)
   const by = get(next, 'a').height! - 60
   expect(by).toBeGreaterThan(0)
   expect(by % 20).toBe(0)
-  expect([get(next, 'a').width, get(next, 'b').height]).toEqual([200, 60])
+  expect([get(next, 'a').width, get(next, 'b').height]).toEqual([240, 60])
   expect([get(next, 'b').position.y, get(next, 'G').height, get(next, 'out').position.y]).toEqual([120 + by, 200 + by, 240 + by])
   expect(fitHosts(next, H)).toBe(next) // 되풀이해도 더 움직이지 않는다
   expect(fitHosts(next, H.map((x) => ({ ...x, memo: undefined }))).map((n) => [n.position, n.width, n.height])).toEqual(nodes.map((n) => [n.position, n.width, n.height]))
 })
 
 test('메모의 줄 수: 직접 바꾼 줄을 지키고, 긴 낱말은 나누며, 너무 길면 제한한다', () => {
-  const lines = (memo?: string) => memoLines({ username: 'root', address: '10.0.0.5', memo })
+  const lines = (memo?: string) => memoLines({ memo })
   expect([lines(), lines('  '), lines('짧은 메모'), lines('첫 줄\n둘째 줄')]).toEqual([0, 0, 1, 2])
-  expect(lines('a'.repeat(50))).toBe(3)
+  expect(lines('a'.repeat(50))).toBe(2)
   expect(lines('가'.repeat(1000))).toBe(8)
 })
 
-test('접속 정보가 길면 카드 폭을 격자 단위로 늘리고, 오른쪽 항목과 상자를 그만큼 옮긴다', () => {
-  const H = [
-    { id: 'a', username: 'root', address: '10.0.0.5' }, { id: 'long', username: 'administrator', address: '203.0.113.101' },
-    { id: 'b', username: 'root', address: '10.0.0.6' }, { id: 'c', username: 'root', address: '10.0.0.7' }, { id: 'out', username: 'root', address: '10.0.0.8' }
-  ]
-  const nodes = [g('G', 0, 0, 500, 220), h('a', 20, 40, 'G'), h('long', 20, 140, 'G'), h('b', 280, 40, 'G'), h('c', 280, 140, 'G'), h('out', 560, 40)]
+test('이름이나 접속 정보가 길어도 폭은 같고, 줄을 나눠 아래로 늘린다', () => {
+  const H = ['a', 'name', 'addr', 'b'].map((id) => ({ id, label: id, username: 'root', address: '10.0.0.5', port: 22 }))
+  H[1].label = 'production-payment-gateway-web-server-ap-northeast-2'
+  H[2].address = 'ec2-3-35-100-200.ap-northeast-2.compute.amazonaws.com'
+  const nodes = [g('G', 0, 0, 560, 220), card('a', 20, 40, 'G'), card('name', 300, 40, 'G'), card('addr', 20, 140, 'G'), card('b', 300, 240)]
   const next = fitHosts(nodes, H)
-  const by = get(next, 'long').width! - 200
-  expect(by).toBeGreaterThan(0)
-  expect(by % 40).toBe(0)
-  expect([get(next, 'b').position.x, get(next, 'c').position.x]).toEqual([280 + by, 280 + by]) // 같은 열은 함께 움직인다
-  expect([get(next, 'a').position.x, get(next, 'a').width]).toEqual([20, 200])
-  expect(get(next, 'G').width).toBe(500 + by)
-  expect(get(next, 'out').position.x).toBe(560 + by)
+  expect(H.map((x) => get(next, x.id).width)).toEqual([240, 240, 240, 240])
+  expect(get(next, 'a').height).toBe(60)
+  for (const id of ['name', 'addr']) expect(get(next, id).height).toBeGreaterThan(60)
   expect(fitHosts(next, H)).toBe(next) // 되풀이해도 더 움직이지 않는다
-  const back = fitHosts(next, H.map((x) => (x.id === 'long' ? { ...x, username: 'root' } : x)))
-  expect(back.map((n) => [n.position, n.width])).toEqual(nodes.map((n) => [n.position, n.width])) // 짧아지면 돌아온다
+  expect(labelLines(H[1].label).join('')).toBe(H[1].label)
+  expect(addressLines(H[2]).join('')).toBe(`root@${H[2].address}:22`)
+  expect(addressLines({ ...H[0], username: 'ubuntu', address: '192.168.100.100' })).toEqual(['ubuntu@192.168.100.100:22'])
+  expect(addressLines({ ...H[0], username: 'administrator', address: '192.168.100.100' })).toEqual(['administrator@', '192.168.100.100:22'])
+})
+
+test('예전 폭으로 저장한 카드는 지금 폭으로 맞추고, 오른쪽 항목과 상자를 그만큼 옮긴다', () => {
+  const H = ['wide', 'b', 'out'].map((id) => ({ id, label: id, username: 'root', address: '10.0.0.5', port: 22 }))
+  const fitted = (width: number, x: number, boxWidth: number, out: number): unknown[] => {
+    const next = fitHosts([g('G', 0, 0, boxWidth, 140), { ...h('wide', 20, 40, 'G'), width }, card('b', x, 40, 'G'), card('out', out, 40)], H)
+    return [get(next, 'wide').width, get(next, 'b').position.x, get(next, 'G').width, get(next, 'out').position.x]
+  }
+  expect(fitted(480, 560, 820, 880)).toEqual([240, 320, 580, 640])
+  expect(fitted(200, 280, 540, 600)).toEqual([240, 320, 580, 640])
 })

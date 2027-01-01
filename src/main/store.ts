@@ -50,6 +50,13 @@ export const secretOwner = (auths: AuthTemplate[], h: Host, kind: SecretKind): s
   return auth && sharedKind(auth) === kind ? auth.id : h.id
 }
 
+/** 입력한 사람만 알아볼 만큼 앞뒤를 남기고 가린다. 점의 수는 늘 같아 길이를 드러내지 않고, 4자보다 짧으면 모두 가린다. */
+export const maskSecret = (text: string): string => {
+  const chars = [...text]
+  const shown = Math.min(3, Math.floor(chars.length / 4))
+  return chars.slice(0, shown).join('') + '••••' + chars.slice(chars.length - shown).join('')
+}
+
 const validPort = (port: unknown): port is number => Number.isInteger(port) && (port as number) > 0 && (port as number) < 65536
 
 /**
@@ -123,7 +130,20 @@ export class Store {
   }
   private view(h: Host): HostView {
     const s = this.data.secrets[h.id]
-    return { ...h, hasPassword: !!s?.password, hasPassphrase: !!s?.passphrase }
+    return { ...h, hasPassword: !!s?.password, hasPassphrase: !!s?.passphrase, passwordHint: h.auth === 'password' ? this.passwordHint(h) : undefined }
+  }
+  /** 암호문별로 가린 모양. 목록을 읽을 때마다 복호화하지 않게 기억해 둔다. 원문은 남기지 않는다. */
+  private hints = new Map<string, string>()
+  private passwordHint(h: Host): string | undefined {
+    const stored = this.data.secrets[secretOwner(this.data.auths, h, 'password')]?.password
+    if (!stored) return undefined
+    const known = this.hints.get(stored)
+    if (known) return known
+    const password = this.secret(h.id, 'password')
+    if (password === undefined) return undefined
+    const hint = maskSecret(password)
+    this.hints.set(stored, hint)
+    return hint
   }
 
   saveHost(input: HostInput): HostView {

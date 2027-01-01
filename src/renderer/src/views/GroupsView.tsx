@@ -1,6 +1,6 @@
 import { ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Network, Pencil, Plus, Search, StickyNote } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { osOf, type HostGroup, type HostView } from '../../../shared/types'
+import { hostAddress, type HostGroup, type HostView } from '../../../shared/types'
 import { colorHex, ColorPicker, customColors, memoStyle } from '../colors'
 import { api, attempt, confirm, openTerminal, reloadHosts, useApp, usePick } from '../store'
 import { GroupTopologyDialog } from '../topology/GroupTopologyDialog'
@@ -9,7 +9,7 @@ import { groupAreas } from '../topology/graph'
 import { TopologyPreview } from '../topology/Preview'
 import { byOrder } from '../order'
 import { dragItem, dropItem, Grip, OrderMenu, type Sortable } from './Sortable'
-import { AreaBox, HostActions, hostAddress, HostForm, holdHost, Tags } from './HostsView'
+import { AreaBox, HostActions, HostForm, HostOs, HostVia, holdHost, Tags } from './HostsView'
 
 /** 펼쳐 둔 그룹은 앱을 다시 켜도 유지한다. */
 function loadOpen(): Set<string> {
@@ -100,11 +100,12 @@ export function GroupsView() {
                           return (
                           <li key={h.id} {...dragItem(place)} {...dropItem(place, 'y')} data-host-id={h.id} aria-current={h.id === editingId || undefined} onDoubleClick={() => openTerminal(h.id)}>
                             <StatusDot hostId={h.id} />
-                            <span className="who"><span className="ellipsis name" title={h.label}>{h.label}</span><Tags tags={h.tags} /></span>
-                            <code className="ellipsis grow" title={hostAddress(h)}>{hostAddress(h)}</code>
-                            {osOf(h) && <span className="os ellipsis" title={osOf(h)}>{osOf(h)}</span>}
-                            {h.memo && <span className="memo-mark" style={memoStyle(h.memoColor)} role="img" aria-label={`메모: ${h.memo}`} title={h.memo}><StickyNote size={14} /></span>}
-                            {h.jumpHostId && <span className="tag via">{label(h.jumpHostId)} 경유</span>}
+                            <span className="name">{h.label}</span>
+                            <code>{hostAddress(h)}</code>
+                            <HostVia label={label(h.jumpHostId)} />
+                            <HostOs host={h} />
+                            <Tags tags={h.tags} />
+                            <span className="memo-slot">{h.memo && <span className="memo-mark" style={memoStyle(h.memoColor)} role="img" aria-label={`메모: ${h.memo}`} title={h.memo}><StickyNote size={14} /></span>}</span>
                             <HostActions host={h} sort={place} editing={h.id === editingId} onEdit={() => holdHost(h.id, () => setEditing(h.id === editingId ? null : { host: h }))} />
                           </li>
                           )

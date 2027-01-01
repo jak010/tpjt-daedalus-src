@@ -1,7 +1,7 @@
-import { X } from 'lucide-react'
+import { StickyNote, X } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { ConnState, Health } from '../../shared/types'
-import { api, useApp } from './store'
+import { api, setMemoShown, useApp } from './store'
 
 export function Modal({ title, onClose, children, wide }: { title: string; onClose(): void; children: ReactNode; wide?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null)
@@ -90,6 +90,13 @@ function describe(conn: ConnState, health?: Health): { kind: string; text: strin
 }
 
 /** 서버가 살아 있는지. 접속 여부는 구분하지 않는다. 글자 없이 점으로만 나타내고, 설명은 마우스를 올리면 보여준다. */
+/** 메모를 보이거나 숨기는 단추 */
+export function MemoToggle({ where, className }: { where: 'hostMemo' | 'topoMemo'; className: string }) {
+  const on = useApp((s) => s[where])
+  const tip = on ? '메모 숨기기' : '메모 보이기'
+  return <button className={className} aria-pressed={on} aria-label="메모 표시" {...(className === 'square' ? { 'data-tip': tip } : { title: tip })} onClick={() => setMemoShown(where, !on)}><StickyNote size={15} /></button>
+}
+
 export function StatusDot({ hostId }: { hostId: string }) {
   const conn = useApp((s) => s.connections[hostId] ?? 'idle')
   const health = useApp((s) => s.health[hostId])

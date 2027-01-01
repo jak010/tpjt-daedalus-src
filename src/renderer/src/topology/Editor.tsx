@@ -1,13 +1,13 @@
 import {
-  Background, BackgroundVariant, ConnectionMode, Controls, MiniMap, ReactFlow, reconnectEdge, SelectionMode, useReactFlow, ViewportPortal,
+  Background, BackgroundVariant, ConnectionLineType, ConnectionMode, Controls, MiniMap, ReactFlow, reconnectEdge, SelectionMode, useReactFlow, ViewportPortal,
   type Connection
 } from '@xyflow/react'
-import { AlignHorizontalSpaceAround, ChevronDown, Grid3x3, Group, Hand, ImageDown, MousePointer2, Redo2, SquareTerminal, Trash2, Undo2, Ungroup } from 'lucide-react'
+import { AlignHorizontalSpaceAround, ChevronDown, Grid3x3, Group, Hand, ImageDown, MousePointer2, Redo2, SquareTerminal, Trash2, Undo2, Ungroup, Workflow } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { osOf, type Color, type EdgeStyle, type HostGroup, type HostView, type Topology } from '../../../shared/types'
-import { api, attempt, openTerminal, putTopology, reloadHosts, toast, useApp, usePick } from '../store'
+import { hostAddress, osOf, type Color, type EdgeStyle, type HostGroup, type HostView, type Topology } from '../../../shared/types'
+import { api, attempt, drawnHosts, openTerminal, putTopology, reloadHosts, toast, useApp, useDrawnHosts, usePick } from '../store'
 import { colorHex, ColorPicker, customColors, MemoColor, memoStyle } from '../colors'
-import { Field, Popover, Segmented, StatusDot } from '../ui'
+import { Field, MemoToggle, Popover, Segmented, StatusDot } from '../ui'
 import { renderImage, type ImageFormat } from './exportImage'
 import {
   adopt, addHost, addHostGroup, addHostInto, arrange, addMissingHosts, addShape, DEFAULT_EDGE, dropTarget, fitHosts, gapsAround, groupAt, groupHosts, groupNodes, reparent, settleIn, snapNodes, toDocument, ungroup,
@@ -24,7 +24,7 @@ const editingText = (): boolean => !!document.activeElement?.matches('input, tex
 export function Editor({ topology, insert, onInserted }: { topology: Topology; insert: { item: DragItem } | null; onInserted(): void }) {
   const rf = useReactFlow()
   const box = useRef<HTMLDivElement>(null)
-  const [nodes, setNodes] = useState<FlowNode[]>(() => fitHosts(topology.nodes, useApp.getState().hosts))
+  const [nodes, setNodes] = useState<FlowNode[]>(() => fitHosts(topology.nodes, drawnHosts()))
   const [edges, setEdges] = useState<FlowEdge[]>(topology.edges)
   const [target, setTarget] = useState<string>()
   const [tool, setTool] = useState<'select' | 'pan'>('select')
@@ -43,6 +43,9 @@ export function Editor({ topology, insert, onInserted }: { topology: Topology; i
   const [shape, setShape] = useState<ArrangeShape>(() => pickStored('arrangeShape', ['keep', 'row', 'col', 'grid'], 'keep'))
   const [gap, setGap] = useState(() => pickStored('arrangeGap', ['auto', '20', '40', '80'], 'auto'))
   const [autoArrange, setAutoArrange] = useState(localStorage.getItem('arrangeAuto') === 'on')
+  /** 마우스로 이은 선을 바로 격자에 정렬할지 */
+  const [autoRoute, setAutoRoute] = useState(localStorage.getItem('routeAuto') === 'on')
+  useEffect(() => localStorage.setItem('routeAuto', autoRoute ? 'on' : 'off'), [autoRoute])
   useEffect(() => {
     localStorage.setItem('arrangeShape', shape)
     localStorage.setItem('arrangeGap', gap)
@@ -57,11 +60,11 @@ export function Editor({ topology, insert, onInserted }: { topology: Topology; i
   }, [autoArrange, arrangeBoxes])
 
   // --- 카드 크기 ---
-  const allHosts = useApp((s) => s.hosts)
+  const hosts = useDrawnHosts()
   useEffect(() => {
-    // 호스트를 더하거나 접속 정보나 메모를 고치면 카드 크기와 그 주변 배치를 맞춘다.
-    if (!nodes.some((n) => n.dragging || n.resizing)) setNodes((ns) => fitHosts(ns, allHosts))
-  }, [nodes, allHosts])
+    // 호스트를 더하거나 접속 정보나 메모를 고치거나 메모를 숨기면 카드 크기와 그 주변 배치를 맞춘다.
+    if (!nodes.some((n) => n.dragging || n.resizing)) setNodes((ns) => fitHosts(ns, hosts))
+  }, [nodes, hosts])
 
   // --- 연결선 따라가기 ---
   const layout = useRef(layoutOf(topology.nodes))
@@ -162,7 +165,8 @@ export function Editor({ topology, insert, onInserted }: { topology: Topology; i
 
   // --- 추가 ---
   const add = useCallback((item: DragItem, at: { x: number; y: number }, into?: string) => {
-    const { hosts, groups } = useApp.getState()
+    const { groups } = useApp.getState()
+    const hosts = drawnHosts()
     record()
     setEdges((es) => es.map((e) => (e.selected ? { ...e, selected: false } : e)))
     // 새로 놓은 항목은 선택된 채로 더해진다.
@@ -260,6 +264,11 @@ export function Editor({ topology, insert, onInserted }: { topology: Topology; i
     const ids = new Set(edgeTargets.map((e) => e.id))
     setEdges((es) => arrangeEdges(latest.current.nodes, es, ids))
   }
+  const straighten = (): void => {
+    record()
+    const ids = new Set(edgeTargets.map((e) => e.id))
+    setEdges((es) => es.map((e) => (ids.has(e.id) ? { ...e, data: { ...e.data, path: 'straight', bend: undefined } } : e)))
+  }
   /** 고른 항목을, 고른 것이 없으면 전부를 격자에 맞춘다. */
   const alignToGrid = (): void => {
     const ids = picked.length ? picked : nodes
@@ -272,7 +281,7 @@ export function Editor({ topology, insert, onInserted }: { topology: Topology; i
   }, [nodes])
 
   // --- 연관 그룹 ---
-  const { hosts, groups } = usePick('hosts', 'groups')
+  const { groups } = usePick('groups')
   const missing = useMemo(() => {
     const drawn = new Set(nodes.flatMap((n) => (n.type === 'host' ? [n.data.hostId] : [])))
     return (topology.groupIds ?? []).flatMap((id): [HostGroup, HostView[]][] => {
@@ -323,14 +332,17 @@ export function Editor({ topology, insert, onInserted }: { topology: Topology; i
   }
   const removePicked = (): void => void rf.deleteElements({ nodes: picked, edges: pickedEdges })
 
+  /** 방금 이은 선만 정렬하고, 다른 선은 피하기만 한다. */
+  const routed = (es: FlowEdge[], id: string): FlowEdge[] => (autoRoute ? arrangeEdges(latest.current.nodes, es, new Set([id])) : es)
   const connect = (c: Connection): void => {
     if (c.source === c.target) return
     record()
     setNodes((ns) => ns.map((n) => (n.selected ? { ...n, selected: false } : n)))
-    setEdges((es) => [
+    const id = crypto.randomUUID()
+    setEdges((es) => routed([
       ...es.map((e) => (e.selected ? { ...e, selected: false } : e)),
-      { id: crypto.randomUUID(), source: c.source, target: c.target, sourceHandle: c.sourceHandle, targetHandle: c.targetHandle, data: DEFAULT_EDGE, selected: true }
-    ])
+      { id, source: c.source, target: c.target, sourceHandle: c.sourceHandle, targetHandle: c.targetHandle, data: DEFAULT_EDGE, selected: true }
+    ], id))
   }
 
   // 상자를 고르면 실제로 묶인 호스트와, 안에 보이지만 묶이지 않은 호스트를 구분해 보여준다.
@@ -404,9 +416,11 @@ export function Editor({ topology, insert, onInserted }: { topology: Topology; i
                   <label className="check"><input type="checkbox" checked={autoArrange} onChange={(e) => setAutoArrange(e.target.checked)} /> 묶거나 넣을 때 자동 정렬</label>
                   <hr />
                   <button disabled={!edgeTargets.length} title="격자 위의 곧은 선으로 바꾸고, 호스트를 옮기면 길을 다시 맞춥니다" onClick={doArrangeEdges}>{picked.length || pickedEdges.length ? `고른 연결선 ${edgeTargets.length}개를 격자에 정렬` : `모든 연결선 ${edgeTargets.length}개를 격자에 정렬`}</button>
+                  <button disabled={!edgeTargets.some((e) => e.data.path !== 'straight')} onClick={straighten}>{picked.length || pickedEdges.length ? `고른 연결선 ${edgeTargets.length}개를 직선으로` : `모든 연결선 ${edgeTargets.length}개를 직선으로`}</button>
                 </div>
               )}
             </Popover>
+            <button className="icon" aria-pressed={autoRoute} aria-label="연결선 자동 정렬" title={autoRoute ? '연결선 자동 정렬 켜짐: 선을 이으면 바로 격자에 맞춥니다' : '연결선 자동 정렬 꺼짐: 선을 직선으로 잇습니다'} onClick={() => setAutoRoute(!autoRoute)}><Workflow size={15} /></button>
             <span className="sep" />
             <button className="icon" aria-pressed={snap} aria-label="격자 맞춤" title={snap ? `격자 맞춤 켜짐 (${grid}px)` : '격자 맞춤 꺼짐'} onClick={() => setSnap(!snap)}><Grid3x3 size={15} /></button>
             <Popover label="격자 설정" trigger={<ChevronDown size={13} />}>
@@ -418,6 +432,7 @@ export function Editor({ topology, insert, onInserted }: { topology: Topology; i
               )}
             </Popover>
             <span className="sep" />
+            <MemoToggle where="topoMemo" className="icon" />
             <Popover label="이미지로 저장" disabled={!nodes.length || exporting} trigger={<ImageDown size={15} />}>
               {(close) => (
                 <div className="menu">
@@ -444,8 +459,8 @@ export function Editor({ topology, insert, onInserted }: { topology: Topology; i
           onReconnect={(old, c) => {
             if (c.source === c.target) return
             record()
-            // 직접 이은 자리는 자동으로 바꾸지 않는다.
-            setEdges((es) => reconnectEdge(es.find((e) => e.id === old.id)!, c, es, { shouldReplaceId: false }).map((e) => (e.id === old.id ? { ...e, data: { ...e.data, bend: undefined } } : e)))
+            // 자동 정렬을 켜지 않았으면 직접 이은 자리를 바꾸지 않는다.
+            setEdges((es) => routed(reconnectEdge(es.find((e) => e.id === old.id)!, c, es, { shouldReplaceId: false }).map((e) => (e.id === old.id ? { ...e, data: { ...e.data, bend: undefined } } : e)), old.id))
           }}
           onNodeDragStart={() => record()}
           onSelectionDragStart={() => record()}
@@ -466,6 +481,7 @@ export function Editor({ topology, insert, onInserted }: { topology: Topology; i
           onNodeClick={(e, n) => (lastClick.current = { at: e.timeStamp, x: e.clientX, y: e.clientY, hostId: n.type === 'host' ? n.data.hostId : undefined })}
           onNodeDoubleClick={(_, n) => n.type === 'host' && openTerminal(n.data.hostId)}
           connectionMode={ConnectionMode.Loose}
+          connectionLineType={autoRoute ? ConnectionLineType.SmoothStep : ConnectionLineType.Straight} // 끄는 동안에도 이어질 모양으로 보여준다.
           connectionRadius={28}
           deleteKeyCode={['Backspace', 'Delete']}
           selectionOnDrag={tool === 'select'} panOnDrag={tool === 'pan' ? true : [1, 2]} selectionMode={SelectionMode.Partial}
@@ -596,8 +612,8 @@ function NodeFields({ node, onLabel }: { node: FlowNode; onLabel(label: string):
     return (
       <>
         <dl className="facts">
-          <dt>이름</dt><dd>{host.label}</dd>
-          <dt>접속</dt><dd>{host.username}@{host.address}:{host.port}</dd>
+          <dt>라벨</dt><dd>{host.label}</dd>
+          <dt>접속</dt><dd>{hostAddress(host)}</dd>
           <dt>OS</dt><dd>{osOf(host) ?? '접속하면 표시됩니다'}</dd>
           {jump && <><dt>경유</dt><dd>{jump.label}</dd></>}
         </dl>

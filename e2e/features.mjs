@@ -41,7 +41,7 @@ const problems = []
 let { app, page } = await launch()
 const button = (name, scope = page) => scope.getByRole('button', { name, exact: true })
 const row = (name) => page.locator(`[data-group-row="${name}"]`)
-const card = (name) => page.getByRole('article').filter({ has: page.getByText(name, { exact: true }) })
+const card = (name) => page.getByRole('article').filter({ has: page.locator('.card-title').getByText(name, { exact: true }) })
 /** 상태는 글자 없이 점으로만 보여준다. */
 const status = async (scope, text) => {
   await scope.locator(`.dot[aria-label="${text}"]`).waitFor()
