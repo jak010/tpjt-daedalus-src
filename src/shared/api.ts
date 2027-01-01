@@ -2,6 +2,7 @@ import type {
   AuthTemplateInput, AuthTemplateView, Color, Order, OrderInput, AppEvent, ConfigCandidate, ConnState, Forward, ForwardInput, ForwardStatus, HostGroup, HostGroupInput, HostInput, HostView,
   KnownHost, Listing, PromptReply, SetupPreview, Topology
 } from './types'
+import type { ToolInput } from './tools'
 
 export interface Bootstrap {
   hosts: HostView[]
@@ -75,6 +76,9 @@ export interface Invokes {
   forwardDelete(id: string): Promise<void>
   forwardStart(id: string): Promise<void>
   forwardStop(id: string): Promise<void>
+  /** 고른 호스트에서 점검을 실행한다. 결과는 tool 이벤트로 오고, 모두 끝나면 돌아온다. */
+  toolRun(id: string, input: ToolInput): Promise<void>
+  toolCancel(id: string): Promise<void>
 }
 
 export const METHODS: (keyof Invokes)[] = [
@@ -82,7 +86,7 @@ export const METHODS: (keyof Invokes)[] = [
   'topologySave', 'topologyDelete', 'imageSave', 'zoomSet', 'healthCheck', 'knownHostsList', 'knownHostDelete',
   'termOpen', 'termWrite', 'termResize', 'termAck', 'termClose', 'promptReply', 'localList',
   'sftpOpen', 'sftpClose', 'sftpList', 'sftpMkdir', 'sftpRename', 'sftpDelete', 'sftpUpload', 'sftpDownload',
-  'transferCancel', 'forwardSave', 'forwardDelete', 'forwardStart', 'forwardStop'
+  'transferCancel', 'forwardSave', 'forwardDelete', 'forwardStart', 'forwardStop', 'toolRun', 'toolCancel'
 ]
 
 export type Api = Invokes & { on(listener: (event: AppEvent) => void): () => void }

@@ -1,4 +1,4 @@
-import { Boxes, Columns2, Eye, FolderSync, KeyRound, Minus, Network, Plus, Rows2, Server, ShieldCheck, Waypoints, X } from 'lucide-react'
+import { Boxes, Columns2, Eye, FolderSync, KeyRound, Minus, Network, Plus, Rows2, Server, ShieldCheck, Waypoints, Wrench, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { osOf } from '../../shared/types'
 import { arrange, paneIds, type Rect } from './layout'
@@ -12,11 +12,12 @@ import { HostsView } from './views/HostsView'
 import { KnownHostsView } from './views/KnownHostsView'
 import { SftpView } from './views/SftpView'
 import { TerminalView } from './views/TerminalView'
+import { ToolsView } from './views/ToolsView'
 
 /** 여는 목적에 따라 나눈 메뉴. 자주 여는 묶음을 위에 둔다. */
 const NAV: [string, [View, string, typeof Server][]][] = [
   ['서버', [['hosts', '호스트', Server], ['groups', '그룹', Boxes], ['topology', '토폴로지', Network]]],
-  ['연결', [['sftp', 'SFTP', FolderSync], ['forwards', '포트 포워딩', Waypoints]]],
+  ['연결', [['sftp', 'SFTP', FolderSync], ['forwards', '포트 포워딩', Waypoints], ['tools', '도구', Wrench]]],
   ['보안', [['auths', '로그인 정보', KeyRound], ['known', '신뢰한 서버', ShieldCheck]]]
 ]
 
@@ -102,6 +103,7 @@ export function App() {
           {view === 'known' && <KnownHostsView />}
           {/* 다른 메뉴로 옮겨도 연결과 보던 폴더를 유지하도록 숨기기만 한다. */}
           <div className="keep" hidden={view !== 'sftp'}><SftpView /></div>
+          <div className="keep" hidden={view !== 'tools'}><ToolsView /></div>
         </div>
         {/* 화면을 나누거나 닫아도 다른 터미널이 새로 만들어지지 않도록, 배치와 상관없이 한 줄로 두고 위치만 정한다. */}
         {panes.map((p) => {

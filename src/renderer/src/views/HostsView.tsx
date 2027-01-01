@@ -16,7 +16,7 @@ export const matchHost = (h: HostView, query: string): boolean => {
 }
 
 /** 쓰고 있는 태그를 눌러 호스트를 거른다. 여러 개를 고르면 모두 가진 호스트만 남는다. */
-function TagFilter({ tags, picked, found, onChange }: { tags: string[]; picked: string[]; /** 지금 조건에 맞는 호스트. 태그마다 더 골랐을 때 남을 수를 보여준다. */ found: HostView[]; onChange(picked: string[]): void }) {
+export function TagFilter({ tags, picked, found, onChange }: { tags: string[]; picked: string[]; /** 지금 조건에 맞는 호스트. 태그마다 더 골랐을 때 남을 수를 보여준다. */ found: HostView[]; onChange(picked: string[]): void }) {
   if (!tags.length) return null
   return (
     <div className="tag-filter" role="group" aria-label="태그로 거르기">

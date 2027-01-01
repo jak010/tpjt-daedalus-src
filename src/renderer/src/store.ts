@@ -31,7 +31,7 @@ export interface TermTab {
   /** 입력을 받는 화면 */
   focus: string
 }
-export type View = 'hosts' | 'groups' | 'topology' | 'forwards' | 'auths' | 'known' | 'sftp'
+export type View = 'hosts' | 'groups' | 'topology' | 'forwards' | 'auths' | 'known' | 'sftp' | 'tools'
 
 export interface Dialog {
   title: string

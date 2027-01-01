@@ -34,12 +34,19 @@ export function friendlyError(err: unknown): string {
   return e?.message || String(err)
 }
 
+/** 묻지 않기로 한 접속에서 사용자의 입력이 필요해진 경우 */
+export class NeedsLogin extends Error {}
+const needs = (r: PromptRequest): NeedsLogin =>
+  new NeedsLogin(r.kind === 'input' ? '로그인에 입력이 필요합니다' : r.previous ? '호스트 키가 바뀌어 확인이 필요합니다' : '처음 접속하는 서버라 확인이 필요합니다')
+
 interface Conn {
   hostId: string
   client: Client
   refs: number
   state: ConnState
   stale: boolean
+  /** 사용자에게 묻지 않고, 물어야 하면 접속을 포기한다. */
+  quiet: boolean
   abort: AbortController
   ready: Promise<void>
   parent?: Lease
@@ -86,10 +93,11 @@ export class Connections {
     for (const c of this.conns.get(hostId) ?? []) c.stale = true
   }
 
-  async acquire(hostId: string, signal?: AbortSignal): Promise<Lease> {
-    let conn = this.conns.get(hostId)?.find((c) => !c.stale && c.refs < MAX_SHARED)
+  async acquire(hostId: string, signal?: AbortSignal, quiet = false): Promise<Lease> {
+    // 묻지 않고 맺는 중인 연결은 포기할 수 있으므로, 물어도 되는 쪽에서는 기다리지 않는다.
+    let conn = this.conns.get(hostId)?.find((c) => !c.stale && c.refs < MAX_SHARED && (quiet || !c.quiet || c.state === 'connected'))
     if (!conn) {
-      conn = this.open(this.store.host(hostId))
+      conn = this.open(this.store.host(hostId), quiet)
       this.conns.set(hostId, [...(this.conns.get(hostId) ?? []), conn])
       this.publish(hostId)
     }
@@ -141,13 +149,14 @@ export class Connections {
     for (const listener of [...c.onClose]) listener()
   }
 
-  private open(host: Host): Conn {
+  private open(host: Host, quiet: boolean): Conn {
     const conn: Conn = {
       hostId: host.id,
       client: new ssh2.Client(),
       refs: 0,
       state: 'connecting',
       stale: false,
+      quiet,
       abort: new AbortController(),
       ready: Promise.resolve(),
       onClose: new Set()
@@ -191,7 +200,7 @@ export class Connections {
     let sock: Duplex | undefined
     if (host.jumpHostId) {
       try {
-        const parent = await this.acquire(host.jumpHostId, signal)
+        const parent = await this.acquire(host.jumpHostId, signal, conn.quiet)
         if (signal.aborted) {
           parent.release()
           throw new Error('접속을 취소했습니다.')
@@ -200,7 +209,7 @@ export class Connections {
         sock = await forwardOut(parent.client, host.address, host.port)
       } catch (err) {
         const jump = this.store.host(host.jumpHostId).label
-        throw new Error(`점프 호스트 "${jump}" 경유 실패: ${friendlyError(err)}`)
+        throw new Error(`점프 호스트 "${jump}" 경유 실패: ${friendlyError(err)}`, { cause: err })
       }
     }
     if (signal.aborted) throw new Error('접속을 취소했습니다.')
@@ -213,6 +222,7 @@ export class Connections {
         timer = setTimeout(() => fail(new Error('응답 시간이 초과되었습니다.')), HANDSHAKE_TIMEOUT)
       }
       const ask = async (request: PromptRequest) => {
+        if (conn.quiet) return (fail(needs(request)), null)
         clearTimeout(timer)
         const reply = await this.ask(request, signal)
         if (!settled) arm()

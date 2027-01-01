@@ -417,3 +417,64 @@ button.square { width: 32px; height: 32px; padding: 0; flex: none; }
 [data-drop='x-after']::before { right: -7px; }
 .menu [aria-checked='true'] { background: var(--hover); }
 .field :is(input, select):disabled { opacity: .55; cursor: not-allowed; }
+/* 도구: 왼쪽에서 호스트를 고르고 오른쪽에서 실행한다. */
+.tool-tabs { flex: none; display: flex; flex-wrap: wrap; gap: 6px; }
+.tool-tabs button { padding: 7px 13px; color: var(--muted); }
+.tool-tabs button[aria-checked='true'] { color: var(--text); background: var(--hover); border-color: var(--accent); }
+.tool-tabs button[aria-checked='true'] > svg:first-child { color: var(--accent); }
+.tool-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 20px; }
+.page.tools { overflow: hidden; padding-bottom: 20px; }
+.tool-hosts { min-height: 0; display: flex; flex-direction: column; gap: 10px; }
+.tool-hosts > .search { flex: none; }
+.tool-count { flex: none; display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 0 10px; }
+.tool-count .check { flex-wrap: wrap; }
+.tool-list { flex: 1; min-height: 0; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); padding: 6px 0; }
+.tool-list > p { padding: 10px; }
+.tool-list .check { padding: 5px 10px; }
+.tool-list .check:hover { background: var(--hover); }
+.tool-list .check.host { padding-left: 28px; }
+.tool-list .check > :is(b, span:not([class])) { min-width: 0; overflow-wrap: anywhere; }
+.tool-list [role='group'] + [role='group'] { margin-top: 6px; }
+.tool-main { min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 18px; padding: 2px; }
+.tool-form { flex: none; display: flex; flex-direction: column; gap: 12px; }
+.tool-inputs { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
+.tool-inputs .field { flex: 1 1 180px; max-width: 420px; }
+.tool-inputs > button { min-height: 33px; }
+.tool-results { display: flex; flex-direction: column; gap: 10px; }
+.tool-results header { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; }
+.tool-results header .grow { flex: 1 1 220px; }
+.tool-results h3 { margin: 0 !important; overflow-wrap: anywhere; }
+.tool-results > ul { border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
+.tool-results li + li { border-top: 1px solid var(--line); }
+.tool-row { display: grid; grid-template-columns: 16px minmax(0, 170px) minmax(0, 1fr) auto 28px; align-items: start; gap: 12px; padding: 10px 12px; line-height: 20px; }
+.tool-row > svg { margin-top: 2px; color: var(--muted); }
+.tool-row > b { overflow-wrap: anywhere; }
+.tool-row > button { margin-block: -4px; }
+.tool-row > button:not(.icon) { grid-column: 4; }
+.tool-row > .icon { grid-column: 5; }
+[data-state='ok'] > .tool-row > svg { color: var(--ok); } [data-state='fail'] > .tool-row > svg { color: var(--bad); } [data-state='warn'] > .tool-row > svg, [data-state='login'] > .tool-row > svg, [data-state='running'] > .tool-row > svg { color: var(--accent); }
+.tool-value { min-width: 0; overflow-wrap: anywhere; user-select: text; }
+.tool-items { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
+.tool-items > span { padding: 0 7px; border: 1px solid var(--line); border-radius: 5px; background: var(--raised); font-size: 12px; line-height: 20px; color: var(--muted); }
+.tool-items > span code { color: var(--text); }
+.tool-items > [data-state='fail'] { border-color: color-mix(in srgb, var(--bad) 55%, var(--line)); color: var(--bad); } .tool-items > [data-state='fail'] code { color: var(--bad); }
+.tool-items > [data-state='quiet'] { border-style: dashed; background: none; } .tool-items > [data-state='quiet'] code { color: var(--muted); }
+.tool-results pre { margin: 0; padding: 10px 14px 12px 40px; font: 11.5px/1.55 var(--mono); color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; max-height: 320px; overflow: auto; }
+.spin { animation: spin 1s linear infinite; }
+@container page (max-width: 700px) { .tool-body { grid-template-columns: 190px minmax(0, 1fr); } .tool-row { grid-template-columns: 16px minmax(0, 1fr) auto 28px; } .tool-row > .tool-value { grid-row: 2; grid-column: 2 / -1; } .tool-row > button:not(.icon) { grid-column: 3; } .tool-row > .icon { grid-column: 4; } }
+
+/* 연결선 강조. 움직임은 길이를 100으로 본 점선을 밀어서 만든다. 멈춰 있을 때(미리보기, 이미지, 동작 줄이기)는 설명을 피해 앞쪽에 보인다. */
+.edge-motion { fill: none; pointer-events: none; stroke-linecap: round; animation: 2s linear infinite; }
+.edge-motion.pulse { stroke-width: 4.5; stroke-dasharray: 9 109; stroke-dashoffset: -22; animation-name: edge-pulse; }
+.edge-motion.particle { stroke-width: 7; stroke-dasharray: 0 25; stroke-dashoffset: -12.5; animation-name: edge-particle; }
+.react-flow__edge.flow .react-flow__edge-path { animation: edge-flow .7s linear infinite; }
+@keyframes edge-pulse { from { stroke-dashoffset: 9; } to { stroke-dashoffset: -100; } }
+@keyframes edge-particle { from { stroke-dashoffset: 0; } to { stroke-dashoffset: -25; } }
+@keyframes edge-flow { from { stroke-dashoffset: 14; } to { stroke-dashoffset: 0; } }
+:is(.preview-canvas, .canvas.still) :is(.edge-motion, .react-flow__edge-path) { animation: none !important; }
+.canvas .react-flow__edge.selectable:hover .react-flow__edge-path { stroke-width: 3.5 !important; }
+.canvas .react-flow__edge.selectable:is(:hover, .selected):not(.lit) .react-flow__edge-path { filter: drop-shadow(0 0 3px var(--accent)); }
+.edge-states { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.edge-states button { flex-direction: column; gap: 2px; padding: 5px 2px; font-size: 12px; }
+.edge-states button[aria-checked='true'] { background: var(--hover); border-color: var(--accent); }
+.edge-states svg { width: 48px; height: 12px; fill: none; overflow: visible; }

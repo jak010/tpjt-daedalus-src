@@ -130,7 +130,9 @@ export function readSetup(text: string): Setup {
       return {
         id: str(e.id, `${at}의 연결선 id`), source, target, sourceHandle: opt(e.sourceHandle, `${at}의 연결선`), targetHandle: opt(e.targetHandle, `${at}의 연결선`),
         data: {
-          label: text_(data.label ?? '', `${at}의 연결선 이름`), line: one(data.line ?? 'solid', ['solid', 'dashed'] as const, `${at}의 연결선`),
+          label: text_(data.label ?? '', `${at}의 연결선 이름`), line: one(data.line ?? 'solid', ['solid', 'dashed', 'dotted', 'flow'] as const, `${at}의 연결선`),
+          glow: data.glow === undefined ? undefined : one(data.glow, ['glow', 'neon'] as const, `${at}의 연결선`),
+          motion: data.motion === undefined ? undefined : one(data.motion, ['pulse', 'particle'] as const, `${at}의 연결선`),
           arrow: one(data.arrow ?? 'none', ['none', 'end', 'both'] as const, `${at}의 연결선`), path: one(data.path ?? 'curve', ['curve', 'step', 'straight'] as const, `${at}의 연결선`),
           bend: optNum(data.bend, `${at}의 연결선`), color: opt(data.color, `${at}의 연결선 색`) ?? 'slate'
         }

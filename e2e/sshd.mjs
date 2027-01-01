@@ -19,7 +19,7 @@ export function keygen(path, passphrase = '') {
   execFileSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', passphrase, '-f', path])
 }
 
-export async function startSshd(dir, name, publicKeys) {
+export async function startSshd(dir, name, publicKeys, { forwarding = true } = {}) {
   const port = await freePort()
   const hostKey = join(dir, `${name}_hostkey`)
   if (!existsSync(hostKey)) keygen(hostKey)
@@ -29,7 +29,7 @@ export async function startSshd(dir, name, publicKeys) {
   writeFileSync(config, [
     `Port ${port}`, 'ListenAddress 127.0.0.1', `HostKey ${hostKey}`, `AuthorizedKeysFile ${authorized}`,
     `PidFile ${join(dir, `${name}.pid`)}`, 'StrictModes no', 'UsePAM no', 'PasswordAuthentication no',
-    'KbdInteractiveAuthentication no', 'AllowTcpForwarding yes', 'Subsystem sftp internal-sftp'
+    'KbdInteractiveAuthentication no', `AllowTcpForwarding ${forwarding ? 'yes' : 'no'}`, 'Subsystem sftp internal-sftp'
   ].join('\n'))
   const child = spawn(SSHD, ['-D', '-e', '-f', config], { stdio: ['ignore', 'ignore', 'pipe'] })
   let log = ''

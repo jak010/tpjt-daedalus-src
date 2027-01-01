@@ -1,7 +1,7 @@
 {
   "name": "daedalus",
   "productName": "daedalus",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "private": true,
   "description": "SSH 접속 관리와 토폴로지 시각화를 위한 데스크톱 앱",
   "author": "daedalus",
@@ -12,7 +12,7 @@
     "start": "electron-vite preview",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:e2e": "electron-vite build && node e2e/run.mjs && node e2e/regress.mjs && node e2e/features.mjs",
+    "test:e2e": "electron-vite build && node e2e/run.mjs && node e2e/regress.mjs && node e2e/features.mjs && node e2e/tools.mjs",
     "stress": "electron-vite build && node e2e/stress.mjs",
     "dist": "npm run build && electron-builder"
   },

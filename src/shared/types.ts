@@ -1,3 +1,5 @@
+import type { ToolResult } from './tools'
+
 export type AuthKind = 'auto' | 'password' | 'key'
 
 export interface Host {
@@ -132,7 +134,11 @@ export type TopoNode = HostNodeDoc | GroupNodeDoc | ShapeNodeDoc
 
 export type EdgeStyle = {
   label: string
-  line: 'solid' | 'dashed'
+  /** flow: 시작에서 끝으로 흐르는 점선 */
+  line: 'solid' | 'dashed' | 'dotted' | 'flow'
+  glow?: 'glow' | 'neon'
+  /** 선을 따라 시작에서 끝으로 지나가는 표시 */
+  motion?: 'pulse' | 'particle'
   arrow: 'none' | 'end' | 'both'
   path: 'curve' | 'step' | 'straight'
   /** 정렬한 직각 선이 꺾이는 자리. 있으면 배치가 바뀔 때 길을 다시 정한다. */
@@ -283,3 +289,5 @@ export type AppEvent =
   | { t: 'forward'; status: ForwardStatus }
   /** 메뉴에서 고른 화면 크기 조절. 1: 크게, -1: 작게, 0: 100% */
   | { t: 'zoom'; step: 1 | -1 | 0 }
+  /** 도구를 실행한 호스트 하나의 진행 상황이나 결과 */
+  | { t: 'tool'; id: string; result: ToolResult }

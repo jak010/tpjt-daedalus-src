@@ -7,6 +7,7 @@ import { METHODS, type Invokes } from '../shared/api'
 import type { AppEvent, KnownHost } from '../shared/types'
 import { Forwards } from './forwards'
 import { HealthChecker } from './health'
+import { Tools } from './tools'
 import { Prompts } from './prompts'
 import { readSetup, writeSetup, type Setup } from './setup'
 import { listLocal, Sftp } from './sftp'
@@ -98,6 +99,7 @@ void app.whenReady().then(() => {
   const terminals = new Terminals(conns, emit)
   const sftp = new Sftp(conns, emit)
   const forwards = new Forwards(store, conns, emit)
+  const tools = new Tools(conns, emit)
   const health = new HealthChecker(store, conns, emit)
 
   const knownHosts = (): KnownHost[] =>
@@ -244,7 +246,9 @@ void app.whenReady().then(() => {
       store.deleteForward(id)
     },
     forwardStart: (id) => forwards.start(id),
-    forwardStop: async (id) => forwards.stop(id)
+    forwardStop: async (id) => forwards.stop(id),
+    toolRun: (id, input) => tools.run(id, input),
+    toolCancel: async (id) => tools.cancel(id)
   }
   for (const name of METHODS) {
     ipcMain.handle(`api:${name}`, async (_event, ...args) => {
@@ -272,6 +276,7 @@ void app.whenReady().then(() => {
     prompts.cancelAll()
     terminals.closeAll()
     sftp.closeAll()
+    tools.cancelAll()
     contents.reload()
   })
   const closeSessions = (): void => {

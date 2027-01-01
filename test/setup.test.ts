@@ -23,7 +23,7 @@ function sample() {
       { id: 'box', type: 'group', position: { x: 0, y: 0 }, data: { label: 'VPC', color: 'blue', hostGroupId: group.id } },
       { id: 'n1', type: 'host', parentId: 'box', position: { x: 1, y: 1 }, data: { hostId: db.id, label: 'db' } }
     ],
-    edges: [{ id: 'e', source: 'n1', target: 'box', sourceHandle: 'right', targetHandle: 'left', data: { label: '', line: 'solid', arrow: 'end', path: 'curve', color: 'slate' } }]
+    edges: [{ id: 'e', source: 'n1', target: 'box', sourceHandle: 'right', targetHandle: 'left', data: { label: '', line: 'flow', glow: 'neon', motion: 'pulse', arrow: 'end', path: 'curve', color: 'slate' } }]
   })
   return { store, gw, db, group }
 }

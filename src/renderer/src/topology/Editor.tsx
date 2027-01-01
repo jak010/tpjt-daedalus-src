@@ -2,7 +2,7 @@ import {
   Background, BackgroundVariant, ConnectionLineType, ConnectionMode, Controls, MiniMap, ReactFlow, reconnectEdge, SelectionMode, useReactFlow, ViewportPortal,
   type Connection
 } from '@xyflow/react'
-import { AlignHorizontalSpaceAround, ChevronDown, Grid3x3, Group, Hand, ImageDown, MousePointer2, Redo2, SquareTerminal, Trash2, Undo2, Ungroup, Workflow } from 'lucide-react'
+import { AlignHorizontalSpaceAround, ArrowLeftRight, ChevronDown, Grid3x3, Group, Hand, ImageDown, MousePointer2, Redo2, SquareTerminal, Trash2, Undo2, Ungroup, Workflow } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { hostAddress, osOf, type Color, type EdgeStyle, type HostGroup, type HostView, type Topology } from '../../../shared/types'
 import { api, attempt, drawnHosts, openTerminal, putTopology, reloadHosts, toast, useApp, useDrawnHosts, usePick } from '../store'
@@ -15,7 +15,7 @@ import {
 } from './graph'
 import { DRAG_MIME, RecordContext, SHAPES, type DragItem } from './nodes'
 import { arrangeEdges } from './route'
-import { edgeTypes, nodeTypes, toViewEdge } from './view'
+import { EDGE_STATES, edgeTypes, hasLook, nodeTypes, strokeOf, toViewEdge } from './view'
 
 type Snapshot = { nodes: FlowNode[]; edges: FlowEdge[] }
 
@@ -330,6 +330,11 @@ export function Editor({ topology, insert, onInserted }: { topology: Topology; i
     record(tag)
     setEdges((es) => es.map((e) => (e.selected ? { ...e, data: { ...e.data, ...patch } } : e)))
   }
+  /** 시작과 끝을 맞바꾼다. 화살표와 움직임의 방향이 함께 바뀌고 선의 길은 그대로다. */
+  const turnEdges = (): void => {
+    record()
+    setEdges((es) => es.map((e) => (e.selected ? { ...e, source: e.target, target: e.source, sourceHandle: e.targetHandle, targetHandle: e.sourceHandle } : e)))
+  }
   const removePicked = (): void => void rf.deleteElements({ nodes: picked, edges: pickedEdges })
 
   /** 방금 이은 선만 정렬하고, 다른 선은 피하기만 한다. */
@@ -357,6 +362,8 @@ export function Editor({ topology, insert, onInserted }: { topology: Topology; i
     return nodes.map((n) => (mark.has(n.id) ? { ...n, className: mark.get(n.id) } : n))
   }, [nodes, target, inBox])
   const viewEdges = useMemo(() => edges.map(toViewEdge), [edges])
+  /** 무언가 움직이면 빛을 매번 다시 그려야 해서, 빛나는 선이 많으면 움직임을 멈춘다. */
+  const still = useMemo(() => edges.filter((e) => e.data.glow).length > 100, [edges])
 
   // 첫 클릭에 속성 창이 열리며 커서 자리를 덮으면, 더블클릭의 두 번째 클릭이 속성 창의 버튼에 들어간다.
   const lastClick = useRef({ at: -Infinity, x: 0, y: 0, hostId: undefined as string | undefined })
@@ -377,7 +384,7 @@ export function Editor({ topology, insert, onInserted }: { topology: Topology; i
   return (
     <>
       <div
-        ref={box} className="canvas"
+        ref={box} className={still ? 'canvas still' : 'canvas'}
         onKeyDownCapture={(e) => e.key.startsWith('Arrow') && picked.length > 0 && !!(e.target as Element).closest('.react-flow__node, .react-flow__nodesselection') && record('arrows')}
         onDragOver={(e) => {
           if (!e.dataTransfer.types.includes(DRAG_MIME)) return
@@ -527,8 +534,22 @@ export function Editor({ topology, insert, onInserted }: { topology: Topology; i
               {pickedEdges.length === 1 && (
                 <Field label="설명"><input placeholder="예: 5432, 복제" value={pickedEdges[0].data.label} onChange={(e) => patchEdges(`edge-${pickedEdges[0].id}`, { label: e.target.value })} /></Field>
               )}
-              <div className="field"><span>화살표</span><Segmented label="화살표" value={pickedEdges[0].data.arrow} onChange={(arrow) => patchEdges('', { arrow })} options={[['none', '없음'], ['end', '한쪽'], ['both', '양쪽']]} /></div>
-              <div className="field"><span>선</span><Segmented label="선" value={pickedEdges[0].data.line} onChange={(line) => patchEdges('', { line })} options={[['solid', '실선'], ['dashed', '점선']]} /></div>
+              <div className="field">
+                <span>상태</span>
+                <div className="edge-states" role="radiogroup" aria-label="상태">
+                  {EDGE_STATES.map(([name, look]) => (
+                    <button key={name} type="button" role="radio" aria-checked={pickedEdges.every((e) => hasLook(e.data, look))} onClick={() => patchEdges('', look)}>
+                      <svg viewBox="0 0 48 12" aria-hidden><path d="M3 6H45" style={strokeOf(look)} /></svg>{name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="field"><span>화살표</span><Segmented label="화살표" value={pickedEdges[0].data.arrow} onChange={(arrow) => patchEdges('', { arrow })} options={[['none', '없음'], ['end', '한쪽'], ['both', '양쪽']]} />
+                <button type="button" className="quiet" onClick={turnEdges}><ArrowLeftRight size={13} /> 방향 뒤집기</button>
+              </div>
+              <div className="field"><span>선</span><Segmented label="선" value={pickedEdges[0].data.line} onChange={(line) => patchEdges('', { line })} options={[['solid', '실선'], ['dashed', '점선'], ['dotted', '도트'], ['flow', '흐름']]} /></div>
+              <div className="field"><span>빛</span><Segmented label="빛" value={pickedEdges[0].data.glow ?? 'none'} onChange={(glow) => patchEdges('', { glow: glow === 'none' ? undefined : glow })} options={[['none', '없음'], ['glow', '글로우'], ['neon', '네온']]} /></div>
+              <div className="field"><span>움직임</span><Segmented label="움직임" value={pickedEdges[0].data.motion ?? 'none'} onChange={(motion) => patchEdges('', { motion: motion === 'none' ? undefined : motion })} options={[['none', '없음'], ['pulse', '펄스'], ['particle', '파티클']]} /></div>
               <div className="field"><span>모양</span><Segmented label="모양" value={pickedEdges[0].data.path} onChange={(path) => patchEdges('', { path, bend: undefined })} options={[['curve', '곡선'], ['step', '직각'], ['straight', '직선']]} /></div>
               <ColorPicker label="색" value={same(pickedEdges.map((e) => e.data.color))} used={used} onChange={(color, live) => patchEdges(live ? 'color' : '', { color })} />
             </>
