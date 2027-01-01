@@ -112,9 +112,9 @@ test('묶은 상자 안에 보이지만 고르지 않은 호스트를 찾아 넣
   expect(absolute(fixed, 'b')).toEqual({ x: 240, y: 0 })
 })
 
-test('묶음은 연관 그림을 먼저, 나머지는 최근에 고친 그림부터 따른다', () => {
-  const t = (id: string, updatedAt: number, groupIds: string[] = []): Topology => ({ id, name: id, updatedAt, groupIds, nodes: [], edges: [] })
-  expect(areaSources([t('old', 1), t('linked', 0, ['g']), t('new', 2)], 'g').map((x) => x.id)).toEqual(['linked', 'new', 'old'])
+test('묶음은 그룹에 속한 그림을 먼저, 나머지는 최근에 고친 그림부터 따른다', () => {
+  const t = (id: string, updatedAt: number, groupId?: string): Topology => ({ id, name: id, updatedAt, groupId, nodes: [], edges: [] })
+  expect(areaSources([t('old', 1), t('linked', 0, 'g'), t('new', 2)], 'g').map((x) => x.id)).toEqual(['linked', 'new', 'old'])
 })
 
 test('격자에 맞추면 상자와 안의 항목이 모두 격자 위에 놓인다', () => {

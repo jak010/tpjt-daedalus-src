@@ -38,7 +38,13 @@ const check = async (name, fn) => {
 const pane = (name) => page.getByRole('region', { name, exact: true })
 let closed = false
 try {
-  await button('토폴로지').click()
+  /** 메뉴를 누르면 갤러리가 먼저 나오므로, 첫 그림을 골라 편집 화면을 연다. */
+  const openTopology = async () => {
+    await button('토폴로지').click()
+    await page.getByRole('button', { name: /토폴로지 열기$/ }).first().click()
+    await page.locator('.canvas').waitFor()
+  }
+  await openTopology()
   const nodes = page.locator('.react-flow__node')
   await nodes.first().waitFor()
 
@@ -54,7 +60,7 @@ try {
     await page.keyboard.press('Delete')
     await page.waitForTimeout(500)
     assert.equal(saved().length, 2)
-    await button('토폴로지').click()
+    await openTopology()
     await nodes.first().waitFor()
     assert.equal(await nodes.count(), 2)
     await button('SFTP').click()
@@ -105,7 +111,7 @@ try {
     assert.equal(code, 0)
   })
   await check('편집 직후 앱을 끝내도 저장된다', async () => {
-    await button('토폴로지').click()
+    await openTopology()
     await nodes.first().click()
     await page.keyboard.press('Delete')
     await app.evaluate(({ app }) => app.quit()).catch(() => {})

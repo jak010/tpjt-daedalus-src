@@ -138,7 +138,7 @@ export function readSetup(text: string): Setup {
         }
       }
     }), `${at}의 연결선`)
-    return { id: id(t.id, `${at}의 id`), name: str(t.name, `${at}의 이름`), groupIds: strings(t.groupIds, `${at}의 그룹`), nodes, edges, updatedAt: optNum(t.updatedAt, `${at}의 수정 시각`) ?? Date.now() }
+    return { id: id(t.id, `${at}의 id`), name: str(t.name, `${at}의 이름`), groupId: opt(t.groupId, `${at}의 그룹`) ?? strings(t.groupIds, `${at}의 그룹`)?.[0] /* 여러 그룹을 지정하던 때의 파일 */, nodes, edges, updatedAt: optNum(t.updatedAt, `${at}의 수정 시각`) ?? Date.now() }
   }), '토폴로지')
 
   const order = root.order === undefined ? undefined : one(root.order, ['name', 'manual'] as const, '정렬 방식')

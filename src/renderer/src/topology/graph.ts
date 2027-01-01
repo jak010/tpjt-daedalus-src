@@ -618,11 +618,11 @@ export interface Area {
   color?: Color
 }
 /**
- * 그룹의 호스트를 나눌 때 볼 그림의 순서. 연관 그룹으로 지정한 그림을 먼저 따르고,
- * 지정하지 않은 그림에서 묶은 것도 최근에 고친 순서로 반영한다.
+ * 그룹의 호스트를 나눌 때 볼 그림의 순서. 그 그룹에 속한 그림을 먼저 따르고,
+ * 속하지 않은 그림에서 묶은 것도 최근에 고친 순서로 반영한다.
  */
 export const areaSources = (topologies: Topology[], groupId?: string): Topology[] => {
-  const linked = (t: Topology): boolean => !!groupId && !!t.groupIds?.includes(groupId)
+  const linked = (t: Topology): boolean => !!groupId && t.groupId === groupId
   return [...topologies.filter(linked), ...topologies.filter((t) => !linked(t)).sort((x, y) => y.updatedAt - x.updatedAt)]
 }
 /**

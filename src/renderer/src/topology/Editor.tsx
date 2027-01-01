@@ -3,7 +3,7 @@ import {
   type Connection
 } from '@xyflow/react'
 import { AlignHorizontalSpaceAround, ArrowLeftRight, ChevronDown, Grid3x3, Group, Hand, ImageDown, MousePointer2, Redo2, SquareTerminal, Trash2, Undo2, Ungroup, Workflow } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { hostAddress, osOf, type Color, type EdgeStyle, type HostGroup, type HostView, type Topology } from '../../../shared/types'
 import { api, attempt, drawnHosts, openTerminal, putTopology, reloadHosts, toast, useApp, useDrawnHosts, usePick } from '../store'
 import { colorHex, ColorPicker, customColors, MemoColor, memoStyle } from '../colors'
@@ -109,13 +109,17 @@ export function Editor({ topology, insert, onInserted }: { topology: Topology; i
 
   // --- 자동 저장 ---
   const saved = useRef(JSON.stringify(toDocument(topology.nodes, topology.edges)))
-  const flush = useCallback(() => {
+  /** force: 바뀐 것이 없어도 다시 쓴다. */
+  const flush = useCallback((force = false) => {
+    if (useApp.getState().unsaved === topology.id) useApp.setState({ unsaved: null })
     const doc = toDocument(latest.current.nodes, latest.current.edges)
     const text = JSON.stringify(doc)
     const base = useApp.getState().topologies.find((t) => t.id === topology.id)
-    if (text === saved.current || !base) return // 삭제된 토폴로지를 되살리지 않는다.
+    const changed = text !== saved.current
+    if ((!changed && !force) || !base) return // 삭제된 토폴로지를 되살리지 않는다.
     saved.current = text
-    putTopology({ ...base, ...doc, updatedAt: Date.now() })
+    const byUser = changed && past.current.length + future.current.length > 0
+    putTopology({ ...base, ...doc, updatedAt: byUser ? Date.now() : base.updatedAt }, byUser)
   }, [topology.id])
   const urgent = useRef(false)
   useEffect(() => {
@@ -123,13 +127,16 @@ export function Editor({ topology, insert, onInserted }: { topology: Topology; i
       urgent.current = false
       return flush()
     }
+    // 저장을 기다리는 동안 '저장됨'으로 보이지 않게 한다. 고르기만 한 것은 바뀐 것이 아니다.
+    if (useApp.getState().unsaved !== topology.id && JSON.stringify(toDocument(nodes, edges)) !== saved.current) useApp.setState({ unsaved: topology.id })
     const timer = setTimeout(flush, 300)
     return () => clearTimeout(timer)
-  }, [nodes, edges, flush])
+  }, [nodes, edges, flush, topology.id])
   useEffect(() => {
-    window.addEventListener('beforeunload', flush)
+    const leave = (): void => flush()
+    window.addEventListener('beforeunload', leave)
     return () => {
-      window.removeEventListener('beforeunload', flush)
+      window.removeEventListener('beforeunload', leave)
       flush()
     }
   }, [flush])
@@ -227,7 +234,9 @@ export function Editor({ topology, insert, onInserted }: { topology: Topology; i
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
-      if (!(e.metaKey || e.ctrlKey) || !box.current?.offsetParent || document.querySelector('dialog[open]') || editingText()) return
+      if (!(e.metaKey || e.ctrlKey) || !box.current?.offsetParent || document.querySelector('dialog[open]')) return
+      if (e.code === 'KeyS' && !e.shiftKey && !e.altKey) return e.preventDefault(), flush(true)
+      if (editingText()) return
       if (e.code === 'KeyZ') e.shiftKey ? travel(future, past) : travel(past, future)
       else if (e.code === 'KeyY') travel(future, past)
       else if (e.code === 'KeyG') e.shiftKey ? doUngroup() : doGroup()
@@ -239,7 +248,7 @@ export function Editor({ topology, insert, onInserted }: { topology: Topology; i
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [travel, doGroup, doUngroup])
+  }, [travel, doGroup, doUngroup, flush])
 
   /** 고른 상자나 고른 항목이 든 상자. 고른 것이 없으면 전부 */
   const arrangeTargets = picked.length
@@ -280,16 +289,14 @@ export function Editor({ topology, insert, onInserted }: { topology: Topology; i
     return chosen.length === 1 ? gapsAround(nodes, chosen[0].id) : []
   }, [nodes])
 
-  // --- 연관 그룹 ---
+  // --- 속한 그룹 ---
   const { groups } = usePick('groups')
   const missing = useMemo(() => {
     const drawn = new Set(nodes.flatMap((n) => (n.type === 'host' ? [n.data.hostId] : [])))
-    return (topology.groupIds ?? []).flatMap((id): [HostGroup, HostView[]][] => {
-      const group = groups.find((g) => g.id === id)
-      const absent = group ? hosts.filter((h) => h.group === group.name && !drawn.has(h.id)) : []
-      return group && absent.length ? [[group, absent]] : []
-    })
-  }, [nodes, hosts, groups, topology.groupIds])
+    const group = groups.find((g) => g.id === topology.groupId)
+    const absent = group ? hosts.filter((h) => h.group === group.name && !drawn.has(h.id)) : []
+    return group && absent.length ? [[group, absent] as [HostGroup, HostView[]]] : []
+  }, [nodes, hosts, groups, topology.groupId])
   const fillMissing = (): void => {
     record()
     setNodes((ns) => missing.reduce((acc, [group, absent]) => addMissingHosts(acc, group, absent), ns))
@@ -379,6 +386,17 @@ export function Editor({ topology, insert, onInserted }: { topology: Topology; i
   const recordResize = useCallback(() => record(), [record])
   // 빈 캔버스에서 fitView를 켜 두면 첫 노드를 놓는 순간 화면이 움직인다.
   const [fitOnOpen] = useState(topology.nodes.length > 0)
+  // 그림을 맞출 때 위쪽 도구와 알림에 카드가 가려지지 않게 그만큼 비워 둔다.
+  const top = useRef<HTMLDivElement>(null)
+  const [topSpace, setTopSpace] = useState(60)
+  useLayoutEffect(() => {
+    const measure = (): void => setTopSpace(Math.max(60, top.current!.offsetTop + top.current!.offsetHeight + 16))
+    measure()
+    const watch = new ResizeObserver(measure)
+    watch.observe(top.current!)
+    return () => watch.disconnect()
+  }, [])
+  const fit = useMemo(() => ({ maxZoom: 1, padding: { top: `${topSpace}px`, x: '60px', bottom: topSpace > 160 ? '16px' : '60px' } }) as const, [topSpace])
   const used = useMemo(() => customColors([...nodes, ...edges].map((x) => x.data.color)), [nodes, edges])
   const mod = useApp((s) => s.mac) ? '⌘' : 'Ctrl+'
   return (
@@ -401,7 +419,7 @@ export function Editor({ topology, insert, onInserted }: { topology: Topology; i
           add(JSON.parse(raw), rf.screenToFlowPosition({ x: e.clientX, y: e.clientY }, { snapToGrid: false }))
         }}
       >
-        <div className="canvas-top">
+        <div ref={top} className="canvas-top">
           <div className="canvas-tools" role="toolbar" aria-label="편집 도구">
             <button className="icon" aria-pressed={tool === 'select'} aria-label="선택 도구" title="끌어서 여러 개 선택" onClick={() => setTool('select')}><MousePointer2 size={15} /></button>
             <button className="icon" aria-pressed={tool === 'pan'} aria-label="이동 도구" title="끌어서 화면 이동 (선택 도구에서는 Space를 누른 채 끌기)" onClick={() => setTool('pan')}><Hand size={15} /></button>
@@ -494,7 +512,7 @@ export function Editor({ topology, insert, onInserted }: { topology: Topology; i
           selectionOnDrag={tool === 'select'} panOnDrag={tool === 'pan' ? true : [1, 2]} selectionMode={SelectionMode.Partial}
           panOnScroll zoomOnDoubleClick={false}
           elevateNodesOnSelect={false}
-          minZoom={0.2} maxZoom={2} fitView={fitOnOpen} fitViewOptions={{ maxZoom: 1, padding: '60px' }}
+          minZoom={0.2} maxZoom={2} fitView={fitOnOpen} fitViewOptions={fit}
           snapToGrid={snap} snapGrid={[grid, grid]}
           forceColorMode="dark"
         >
@@ -513,7 +531,7 @@ export function Editor({ topology, insert, onInserted }: { topology: Topology; i
               ))}
             </ViewportPortal>
           )}
-          <Controls showInteractive={false} />
+          <Controls showInteractive={false} fitViewOptions={fit} />
           {nodes.length > 8 && <MiniMap pannable zoomable />}
         </ReactFlow>
         </RecordContext>

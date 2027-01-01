@@ -91,7 +91,18 @@ export class Store {
     // 그룹이 별도 항목이 되기 전에 저장된 데이터는 호스트의 그룹 이름으로 목록을 만든다.
     const before = this.data.groups
     for (const h of this.data.hosts) this.ensureGroup(h.group)
-    if (this.data.groups !== before) this.save() // 저장하지 않으면 켤 때마다 그룹 id가 바뀐다.
+    const moved = this.keepOneGroup()
+    if (this.data.groups !== before || moved) this.save() // 저장하지 않으면 켤 때마다 그룹 id가 바뀐다.
+  }
+
+  /** 토폴로지에 그룹을 여러 개 지정하던 때의 데이터는 첫 그룹만 남긴다. 줄어드는 것이 있으면 원본을 옆에 둔다. */
+  private keepOneGroup(): boolean {
+    type Old = Topology & { groupIds?: string[] }
+    const old = this.data.topologies as Old[]
+    if (!old.some((t) => t.groupIds)) return false
+    if (old.some((t) => (t.groupIds?.length ?? 0) > 1)) copyFileSync(this.file, `${this.file}.before-one-group`)
+    this.data.topologies = old.map(({ groupIds, ...t }) => ({ ...t, groupId: t.groupId ?? groupIds?.find((id) => this.data.groups.some((g) => g.id === id)) }))
+    return true
   }
 
   private load(): Data {
@@ -281,7 +292,7 @@ export class Store {
     this.data.groups = this.data.groups.filter((g) => g.id !== id)
     this.data.hosts = this.data.hosts.map((h) => (h.group === group.name ? { ...h, group: undefined } : h))
     this.data.topologies = this.data.topologies.map((t) =>
-      t.groupIds?.includes(id) ? { ...t, groupIds: t.groupIds.filter((g) => g !== id) } : t
+      t.groupId === id ? { ...t, groupId: undefined } : t
     )
     this.save()
   }
@@ -475,7 +486,7 @@ export class Store {
 
     const topologies = merge('topologies', data.topologies, setup.topologies.map((t) => ({
       ...t,
-      groupIds: [...new Set(t.groupIds?.map(toGroup))],
+      groupId: t.groupId && toGroup(t.groupId),
       nodes: t.nodes.map((n) =>
         n.type === 'host' ? { ...n, data: { ...n.data, hostId: toHost(n.data.hostId) } }
         : n.type === 'group' && n.data.hostGroupId ? { ...n, data: { ...n.data, hostGroupId: toGroup(n.data.hostGroupId) } }

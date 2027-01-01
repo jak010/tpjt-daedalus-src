@@ -71,10 +71,10 @@ test('그룹 이름을 바꾸면 구성원에 반영되고, 삭제하면 호스�
   store.saveGroup({ id, name: '프로덕션', color: '#123456', hostIds: [a.id, c.id] })
   expect(store.hosts().map((h) => h.group)).toEqual(['프로덕션', undefined, '프로덕션'])
   expect(() => store.saveGroup({ name: '프로덕션', color: 'red', hostIds: [b.id] })).toThrow('이미')
-  store.saveTopology({ id: 't', name: 't', groupIds: [id, 'other'], nodes: [], edges: [], updatedAt: 0 })
+  store.saveTopology({ id: 't', name: 't', groupId: id, nodes: [], edges: [], updatedAt: 0 })
   store.deleteGroup(id)
   expect(store.hosts().map((h) => h.group)).toEqual([undefined, undefined, undefined])
-  expect(store.topologies()[0].groupIds).toEqual(['other'])
+  expect(store.topologies()[0].groupId).toBeUndefined()
 })
 
 test('이전 이름(thirdeye)의 데이터를 처음 한 번만 복사하고 원본은 그대로 둔다', () => {

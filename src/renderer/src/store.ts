@@ -60,7 +60,14 @@ interface State {
   /** 'home' 또는 터미널 탭 id */
   active: string
   view: View
+  /** 편집 중인 토폴로지. 없으면 갤러리를 보여준다. */
   topologyId: string | null
+  /** 앱을 켠 뒤로 고친 토폴로지 */
+  worked: string[]
+  /** 이번에 저장한 토폴로지의 결과. saved는 파일에 쓴 것을 확인한 뒤에만 된다. */
+  saves: Record<string, { state: 'saving' | 'saved' | 'failed'; at: number }>
+  /** 고쳤지만 아직 저장을 시작하지 않은, 편집 중인 토폴로지 */
+  unsaved: string | null
   tabs: TermTab[]
   panes: TermPane[]
   switcher: boolean
@@ -82,7 +89,7 @@ interface State {
 export const useApp = create<State>(() => ({
   hosts: [], groups: [], auths: [], topologies: [], forwards: [], forwardStatus: {}, knownHosts: [], connections: {}, transfers: [], prompts: [],
   canStoreSecrets: true, mac: true,
-  active: 'home', view: 'hosts', topologyId: null, tabs: [], panes: [], switcher: false, health: {}, healthOn: localStorage.getItem('health') !== 'off', healthBusy: false, hostMemo: localStorage.getItem('hostMemo') !== 'off', topoMemo: localStorage.getItem('topoMemo') !== 'off', zoom: 1, sftpRequest: null, dialog: null, toast: null
+  active: 'home', view: 'hosts', topologyId: null, worked: [], saves: {}, unsaved: null, tabs: [], panes: [], switcher: false, health: {}, healthOn: localStorage.getItem('health') !== 'off', healthBusy: false, hostMemo: localStorage.getItem('hostMemo') !== 'off', topoMemo: localStorage.getItem('topoMemo') !== 'off', zoom: 1, sftpRequest: null, dialog: null, toast: null
 }))
 /** 필요한 값만 구독한다. 전송 진행률 같은 잦은 변경에 상관없는 화면이 다시 그려지지 않게 한다. */
 export const usePick = <K extends keyof State>(...keys: K[]): Pick<State, K> =>
@@ -149,7 +156,6 @@ export async function start(): Promise<void> {
     auths: b.auths,
     order: b.order,
     topologies: b.topologies,
-    topologyId: b.topologies[0]?.id ?? null,
     forwards: b.forwards,
     forwardStatus: Object.fromEntries(b.forwardStatus.map((s) => [s.id, s])),
     knownHosts: b.knownHosts,
@@ -223,7 +229,7 @@ export async function moveItem(kind: 'hosts' | 'groups', id: string, target: str
 /** 설정 파일을 적용한 뒤 저장된 데이터를 모두 다시 읽는다. */
 export const reloadSetup = async (): Promise<void> => {
   const { hosts, groups, auths, order, topologies, forwards } = await api.bootstrap()
-  set((s) => ({ hosts, groups, auths, order, topologies, forwards, topologyId: topologies.some((t) => t.id === s.topologyId) ? s.topologyId : (topologies[0]?.id ?? null) }))
+  set((s) => ({ hosts, groups, auths, order, topologies, forwards, topologyId: topologies.some((t) => t.id === s.topologyId) ? s.topologyId : null }))
 }
 
 let toastKey = 0
@@ -337,18 +343,39 @@ function drop(ids: string[]): void {
 }
 
 // --- topologies ---
-export function putTopology(topology: Topology): void {
+/** byUser: 사용자가 고쳤는지. 열 때 카드 크기를 맞추는 것처럼 앱이 고친 것은 '최근 수정'으로 보지 않는다. */
+let saveCount = 0
+const lastSave = new Map<string, number>()
+export function putTopology(topology: Topology, byUser = true): void {
   set((s) => ({
+    worked: !byUser || s.worked.includes(topology.id) ? s.worked : [...s.worked, topology.id],
     topologies: s.topologies.some((t) => t.id === topology.id)
       ? s.topologies.map((t) => (t.id === topology.id ? topology : t))
       : [...s.topologies, topology]
   }))
-  void attempt(api.topologySave(topology))
+  const turn = ++saveCount
+  const { id } = topology
+  lastSave.set(id, turn)
+  const mark = (state: 'saving' | 'saved' | 'failed'): void => set((s) => ({ saves: { ...s.saves, [id]: { state, at: Date.now() } } }))
+  mark('saving')
+  // 잇달아 저장하면 마지막 저장의 결과만 남긴다.
+  void attempt(api.topologySave(topology)).then((ok) => lastSave.get(id) === turn && mark(ok ? 'saved' : 'failed'))
 }
-export function createTopology(): void {
+export async function renameTopology({ id, name: old }: Topology): Promise<void> {
+  const name = await askText('토폴로지 이름 바꾸기', '이름', old, '바꾸기')
+  const latest = get().topologies.find((t) => t.id === id)
+  if (name && latest) putTopology({ ...latest, name, updatedAt: Date.now() })
+}
+export async function removeTopology({ id, name }: Topology): Promise<void> {
+  if (!(await confirm(`"${name}" 토폴로지를 삭제할까요?`, '그림만 지워지고 호스트 정보는 그대로 남습니다. 되돌릴 수 없습니다.', '삭제'))) return
+  set((s) => ({ topologies: s.topologies.filter((t) => t.id !== id), topologyId: s.topologyId === id ? null : s.topologyId }))
+  await attempt(api.topologyDelete(id))
+}
+/** 빈 토폴로지를 만들고 편집 화면을 연다. */
+export function createTopology(name: string, groupId?: string): void {
   const topology: Topology = {
-    id: crypto.randomUUID(), name: `토폴로지 ${get().topologies.length + 1}`, nodes: [], edges: [], updatedAt: Date.now()
+    id: crypto.randomUUID(), name, groupId, nodes: [], edges: [], updatedAt: Date.now()
   }
   putTopology(topology)
-  set({ topologyId: topology.id })
+  set({ topologyId: topology.id, view: 'topology' })
 }

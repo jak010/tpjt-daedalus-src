@@ -1,7 +1,7 @@
 {
   "name": "daedalus",
   "productName": "daedalus",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "description": "SSH 접속 관리와 토폴로지 시각화를 위한 데스크톱 앱",
   "author": "daedalus",

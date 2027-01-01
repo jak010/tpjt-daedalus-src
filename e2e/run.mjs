@@ -122,6 +122,8 @@ try {
     await button('홈').click()
     await button('토폴로지').click()
     await button('토폴로지 만들기').click()
+    await page.getByLabel('제목').fill('토폴로지 1')
+    await button('만들기').click()
     await drop(page.locator('[data-host="bastion"]'), 180, 260)
     await drop(page.locator('[data-host="app-01"]'), 480, 180)
     await drop(page.locator('[data-host="db-01"]'), 480, 330)
@@ -301,7 +303,7 @@ try {
     const toggle = row.getByRole('button', { name: /호스트 3개/ })
     assert.equal(await items.count(), 0) // 처음에는 접혀 있다
     await toggle.click()
-    // 연관 그룹으로 지정하지 않은 그림의 묶음도 따르고, 묶지 않은 호스트는 미지정에 모인다.
+    // 그 그룹에 속하지 않은 그림의 묶음도 따르고, 묶지 않은 호스트는 미지정에 모인다.
     const area = (name) => row.getByRole('group', { name, exact: true }).locator('.name').allInnerTexts()
     assert.deepEqual(await area('내부망'), ['app-01', 'db-01'])
     assert.deepEqual(await area('미지정'), ['bastion'])
@@ -320,13 +322,13 @@ try {
     assert.equal(await items.count(), 3)
   })
 
-  await step('그룹으로 연관 토폴로지를 만들고 빠진 호스트를 채운다', async () => {
+  await step('그룹으로 토폴로지를 만들고 빠진 호스트를 채운다', async () => {
     const mine = () => saved().topologies.find((t) => t.name === '외부 구성도')
     await page.locator('[data-group-row="외부"]').getByRole('button', { name: '토폴로지 만들기' }).click()
     await button('만들기').click()
     await poll(() => mine(), '토폴로지 생성')
     assert.equal(mine().edges.length, 1) // 그룹 밖의 점프 호스트 gw와 이어진다
-    assert.deepEqual(mine().groupIds, [saved().groups[1].id])
+    assert.equal(mine().groupId, saved().groups[1].id)
     await button('그룹').click()
     await button('외부 편집').click()
     await page.getByRole('checkbox', { name: 'db-01' }).check()
@@ -339,7 +341,7 @@ try {
     await page.getByText('그림에 없습니다').waitFor({ state: 'hidden' })
   })
 
-  await step('그룹을 펼치면 연관 토폴로지가 미리보기로 나온다', async () => {
+  await step('그룹을 펼치면 속한 토폴로지가 미리보기로 나온다', async () => {
     const id = saved().topologies.find((t) => t.name === '외부 구성도').id
     await button('그룹').click()
     const row = page.locator('[data-group-row="외부"]')
@@ -418,7 +420,8 @@ try {
     await app.close()
     ;({ app, page } = await launch())
     await button('토폴로지').click()
-    await page.locator('.react-flow__node').first().waitFor()
+    await button(`${before.name} 토폴로지 열기`).click()
+    await page.locator('.canvas .react-flow__node').first().waitFor()
     assert.equal(await page.locator('.react-flow__node').count(), before.nodes.length)
     await page.waitForTimeout(600)
     await button('그룹').click()

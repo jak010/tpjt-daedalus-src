@@ -18,7 +18,7 @@ function sample() {
   const group = store.groups()[0]
   store.saveForward({ label: '', hostId: db.id, type: 'local', bindAddr: '', bindPort: 5432, targetHost: 'localhost', targetPort: 5432 })
   store.saveTopology({
-    id: 't1', name: '그림', groupIds: [group.id], updatedAt: 1,
+    id: 't1', name: '그림', groupId: group.id, updatedAt: 1,
     nodes: [
       { id: 'box', type: 'group', position: { x: 0, y: 0 }, data: { label: 'VPC', color: 'blue', hostGroupId: group.id } },
       { id: 'n1', type: 'host', parentId: 'box', position: { x: 1, y: 1 }, data: { hostId: db.id, label: 'db' } }
@@ -69,7 +69,7 @@ test('따로 등록한 같은 호스트와 그룹은 합치고 참조도 옮긴�
   expect(mine.hosts().find((h) => h.label === 'db')!.jumpHostId).toBe(gw.id)
   expect(mine.secret(gw.id, 'password')).toBe('mine')
   expect(mine.groups()).toHaveLength(1)
-  expect(mine.topologies()[0].groupIds).toEqual([group.id])
+  expect(mine.topologies()[0].groupId).toBe(group.id)
   expect(JSON.parse(readFileSync(join(d, 'daedalus.before-import.json'), 'utf8')).hosts).toHaveLength(2)
 })
 

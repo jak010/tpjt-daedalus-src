@@ -1,14 +1,16 @@
-import { Boxes, GripVertical, PanelLeftClose, PanelLeftOpen, Plus, Search, Trash2 } from 'lucide-react'
+import { Boxes, GripVertical, LayoutGrid, PanelLeftClose, PanelLeftOpen, Pencil, Plus, Search, Trash2 } from 'lucide-react'
 import { ReactFlowProvider } from '@xyflow/react'
 import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import type { HostView, ShapeIcon } from '../../../shared/types'
-import { api, askText, attempt, confirm, createTopology, putTopology, useApp, usePick } from '../store'
+import { removeTopology, renameTopology, useApp, usePick } from '../store'
 import { Segmented, StatusDot } from '../ui'
-import { byGroup } from '../order'
+import { byGroup, topologySections } from '../order'
 import { matchHost } from '../views/HostsView'
+import { SaveStatus } from './SaveStatus'
 import { Editor } from './Editor'
 import { colorHex } from '../colors'
-import { GroupTopologyDialog } from './GroupTopologyDialog'
+import { Gallery } from './Gallery'
+import { GroupTopologyDialog, MoveTopologyDialog, NewTopologyDialog } from './GroupTopologyDialog'
 import { DRAG_MIME, SHAPES, type DragItem } from './nodes'
 
 const drag = (item: DragItem) => (e: DragEvent): void => {
@@ -18,7 +20,7 @@ const drag = (item: DragItem) => (e: DragEvent): void => {
 
 export function TopologyView() {
   const { topologies, topologyId, groups } = usePick('topologies', 'topologyId', 'groups')
-  const [dialog, setDialog] = useState<'create' | 'link' | null>(null)
+  const [dialog, setDialog] = useState<'new' | 'create' | 'move' | null>(null)
   const current = topologies.find((t) => t.id === topologyId)
   const [insert, setInsert] = useState<{ item: DragItem } | null>(null)
 
@@ -26,72 +28,60 @@ export function TopologyView() {
   useEffect(() => {
     // scrollIntoView가 돌려주는 값을 React가 정리 함수로 받지 않도록 중괄호로 감싼다.
     tabs.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-  }, [topologyId])
+  }, [topologyId, topologies])
 
-  const linked = groups.filter((g) => current?.groupIds?.includes(g.id))
-
-  const rename = async (): Promise<void> => {
-    const name = await askText('토폴로지 이름 바꾸기', '이름', current!.name, '바꾸기')
-    const latest = useApp.getState().topologies.find((t) => t.id === current!.id)
-    if (name && latest) putTopology({ ...latest, name, updatedAt: Date.now() })
-  }
-  const remove = async (): Promise<void> => {
-    if (!(await confirm(`"${current!.name}" 토폴로지를 삭제할까요?`, '그림만 지워지고 호스트 정보는 그대로 남습니다. 되돌릴 수 없습니다.', '삭제'))) return
-    const id = current!.id
-    useApp.setState((s) => {
-      const rest = s.topologies.filter((t) => t.id !== id)
-      return { topologies: rest, topologyId: rest[0]?.id ?? null }
-    })
-    await attempt(api.topologyDelete(id))
-  }
-
-  return (
-    <main className="topology">
-      <div className="topo-tabs">
-        <div ref={tabs} className="topo-list" role="tablist" aria-label="토폴로지 목록">
-          {topologies.map((t) => {
-            const related = groups.filter((g) => t.groupIds?.includes(g.id))
-            return (
-              <button key={t.id} role="tab" aria-selected={t.id === topologyId}
-                title={`${related.length ? `연관 그룹: ${related.map((g) => g.name).join(', ')}` : '연관 그룹 없음'}\n더블클릭하면 이름을 바꿉니다`}
-                onClick={() => useApp.setState({ topologyId: t.id })} onDoubleClick={() => void rename()}>
-                {related.length > 0 && (
-                  <span className="tab-groups" aria-hidden>
-                    {related.slice(0, 4).map((g) => <span key={g.id} className="swatch" style={{ background: colorHex(g.color) }} />)}
-                    {related.length > 4 && `+${related.length - 4}`}
-                  </span>
-                )}
-                {t.name}
-              </button>
-            )
-          })}
-        </div>
-        <button className="icon" aria-label="새 토폴로지" title="새 토폴로지" onClick={createTopology}><Plus size={16} /></button>
-        <button className="quiet" disabled={!groups.length} onClick={() => setDialog('create')}><Boxes size={15} /> 그룹으로 만들기</button>
-        <span className="grow" />
-        {current && <>
-          <button className="quiet" disabled={!groups.length} aria-label="연관 그룹" title="이 토폴로지와 연관된 그룹" onClick={() => setDialog('link')}>
-            {linked.length ? linked.map((g) => <span key={g.id} className="chip"><span className="swatch" style={{ background: colorHex(g.color) }} />{g.name}</span>) : '연관 그룹 지정'}
-          </button>
-          <button className="link" onClick={() => void rename()}>이름 바꾸기</button>
-          <button className="icon" aria-label="토폴로지 삭제" title="토폴로지 삭제" onClick={() => void remove()}><Trash2 size={15} /></button></>}
-      </div>
-      {current ? (
-        <div className="topo-body">
-          <Palette onInsert={(item) => setInsert({ item })} />
-          <ReactFlowProvider key={current.id}>
-            <Editor topology={current} insert={insert} onInserted={() => setInsert(null)} />
-          </ReactFlowProvider>
-        </div>
-      ) : (
+  const group = groups.find((g) => g.id === current?.groupId)
+  const close = (): void => setDialog(null)
+  const creating = dialog === 'new' ? <NewTopologyDialog group={group?.id} onClose={close} />
+    : dialog === 'move' && current ? <MoveTopologyDialog topology={current} onClose={close} />
+    : dialog === 'create' ? <GroupTopologyDialog initial={group ? [group.id] : []} onClose={close} /> : null
+  if (!current && topologies.length) return <><Gallery onNew={() => setDialog('new')} onGroups={() => setDialog('create')} />{creating}</>
+  if (!current) {
+    return (
+      <main className="topology">
         <div className="empty">
           <h2>서버들의 관계를 그려 보세요</h2>
           <p>등록한 호스트를 끌어다 놓고, 그룹으로 묶고, 선으로 이어 구성도를 만들 수 있습니다.</p>
-          <button className="primary" onClick={createTopology}><Plus size={15} /> 토폴로지 만들기</button>
+          <button className="primary" onClick={() => setDialog('new')}><Plus size={15} /> 토폴로지 만들기</button>
           {!!groups.length && <button onClick={() => setDialog('create')}><Boxes size={15} /> 그룹으로 만들기</button>}
         </div>
-      )}
-      {dialog && <GroupTopologyDialog topology={dialog === 'link' ? current : undefined} initial={dialog === 'link' ? linked.map((g) => g.id) : []} onClose={() => setDialog(null)} />}
+        {creating}
+      </main>
+    )
+  }
+  return (
+    <main className="topology">
+      <div className="topo-tabs">
+        <button className="quiet" title="모든 토폴로지를 미리보기로 봅니다" onClick={() => useApp.setState({ topologyId: null })}><LayoutGrid size={15} /> 갤러리</button>
+        <button className="icon" aria-label="새 토폴로지" title="새 토폴로지" onClick={() => setDialog('new')}><Plus size={16} /></button>
+        <button className="quiet" disabled={!groups.length} onClick={() => setDialog('create')}><Boxes size={15} /> 그룹으로 만들기</button>
+        <span className="grow" />
+          <SaveStatus topology={current} />
+          <button className="link" onClick={() => void renameTopology(current)}>이름 바꾸기</button>
+          <button className="icon" aria-label="토폴로지 삭제" title="토폴로지 삭제" onClick={() => void removeTopology(current)}><Trash2 size={15} /></button>
+        <div className="topo-row">
+          {!!groups.length && (
+            <button className="quiet topo-group" aria-label="그룹 바꾸기" title="이 토폴로지가 속한 그룹입니다. 누르면 바꿉니다" onClick={() => setDialog('move')}>
+              {group && <span className="swatch" style={{ background: colorHex(group.color) }} />}{group?.name ?? '그룹 없음'}
+            </button>
+          )}
+          <div ref={tabs} className="topo-list" role="tablist" aria-label="토폴로지 목록">
+            {topologySections(topologies, groups).find((s) => s.items.includes(current))!.items.map((t) => (
+              <button key={t.id} role="tab" aria-selected={t.id === topologyId} title="더블클릭하면 이름을 바꿉니다"
+                onClick={() => useApp.setState({ topologyId: t.id })} onDoubleClick={() => void renameTopology(t)}>
+                {t.id === topologyId && <Pencil size={13} aria-hidden />}{t.name}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+      <div className="topo-body">
+        <Palette onInsert={(item) => setInsert({ item })} />
+        <ReactFlowProvider key={current.id}>
+          <Editor topology={current} insert={insert} onInserted={() => setInsert(null)} />
+        </ReactFlowProvider>
+      </div>
+      {creating}
     </main>
   )
 }

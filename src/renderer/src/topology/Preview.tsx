@@ -1,5 +1,5 @@
 import { ConnectionMode, ReactFlow, type Node, type ReactFlowInstance } from '@xyflow/react'
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Topology } from '../../../shared/types'
 import { useDrawnHosts } from '../store'
 import { fitHosts, sizeOf } from './graph'
@@ -9,8 +9,12 @@ import { edgeTypes, nodeTypes, toViewEdge } from './view'
 const MARGIN = 24
 const FIT = { maxZoom: 1, padding: `${MARGIN}px` } as const
 
-/** 토폴로지의 현재 모습을 줄여서 보여준다. 누르면 onOpen을 부른다. */
-export function TopologyPreview({ topology, onOpen }: { topology: Topology; onOpen(): void }) {
+/**
+ * 토폴로지의 현재 모습을 줄여서 보여준다. 누르면 onOpen을 부른다.
+ * thumb: 갤러리에 여러 장을 늘어놓을 때. 높이가 모두 같고, 화면에 가까워지면 그린다.
+ */
+export function TopologyPreview({ topology, onOpen, thumb = false }: { topology: Topology; onOpen(): void; thumb?: boolean }) {
+  const [near, setNear] = useState(!thumb)
   const hosts = useDrawnHosts()
   // 편집 화면을 열었을 때와 같은 모습으로 보여준다.
   const nodes = useMemo(() => fitHosts(topology.nodes, hosts), [topology.nodes, hosts])
@@ -34,11 +38,17 @@ export function TopologyPreview({ topology, onOpen }: { topology: Topology; onOp
     observer.observe(box.current!)
     return () => observer.disconnect()
   }, [])
+  useEffect(() => {
+    if (near) return
+    const observer = new IntersectionObserver((seen) => seen.some((e) => e.isIntersecting) && setNear(true), { root: box.current!.closest('.page'), rootMargin: '300px' })
+    observer.observe(box.current!)
+    return () => observer.disconnect()
+  }, [near])
   return (
     <figure className="preview">
-      <div ref={box} className="preview-canvas" style={frame} inert>
+      <div ref={box} className="preview-canvas" style={thumb ? undefined : frame} inert>
         <div className="preview-fill">
-          {nodes.length ? (
+          {!near ? null : nodes.length ? (
             <ReactFlow
               key={`${topology.updatedAt} ${nodes.map((n) => `${n.width}x${n.height}`).join()}`} id={`preview-${topology.id}`} // id가 겹치면 화살표 모양이 다른 그림의 것과 섞인다.
               defaultNodes={nodes as Node[]} defaultEdges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
@@ -50,7 +60,7 @@ export function TopologyPreview({ topology, onOpen }: { topology: Topology; onOp
           ) : <p className="muted center">빈 토폴로지입니다.</p>}
         </div>
       </div>
-      <figcaption className="ellipsis">{topology.name}</figcaption>
+      {!thumb && <figcaption className="ellipsis">{topology.name}</figcaption>}
       <button aria-label={`${topology.name} 토폴로지 열기`} title="토폴로지 열기" onClick={onOpen} />
     </figure>
   )

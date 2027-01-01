@@ -67,9 +67,13 @@ try {
   })
   await tail()
   await button('홈').click()
-  await timed('노드 500개 토폴로지 열기', async () => {
+  await timed('노드 500개 그림이 있는 갤러리 열기', async () => {
     await button('토폴로지').click()
-    await page.waitForFunction(() => document.querySelectorAll('.react-flow__node').length === 500 && document.querySelectorAll('.react-flow__edge').length === 449)
+    await page.waitForFunction(() => document.querySelectorAll('.gallery .react-flow__node').length === 500)
+  })
+  await timed('노드 500개 토폴로지 열기', async () => {
+    await button('t 토폴로지 열기').click()
+    await page.waitForFunction(() => document.querySelectorAll('.canvas .react-flow__node').length === 500 && document.querySelectorAll('.react-flow__edge').length === 449)
   })
   await page.waitForTimeout(600)
   const mod = process.platform === 'darwin' ? 'Meta' : 'Control'

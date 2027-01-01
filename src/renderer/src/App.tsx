@@ -88,7 +88,7 @@ export function App() {
               <div key={title} className="side-group" role="group" aria-label={title}>
                 <span className="side-title" aria-hidden>{title}</span>
                 {items.map(([id, label, Icon]) => (
-                  <button key={id} aria-current={view === id} onClick={() => useApp.setState({ view: id })}><Icon size={17} /> {label}</button>
+                  <button key={id} aria-current={view === id} onClick={() => useApp.setState(id === 'topology' ? { view: id, topologyId: null } : { view: id })}><Icon size={17} /> {label}</button>
                 ))}
               </div>
             ))}

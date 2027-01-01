@@ -65,7 +65,7 @@ export function GroupsView() {
         <div className="folds">
           {found.map((g) => {
             const members = byOrder(hosts.filter((h) => h.group === g.name), (h) => h.label, order)
-            const linked = topologies.filter((t) => t.groupIds?.includes(g.id))
+            const linked = topologies.filter((t) => t.groupId === g.id)
             const isOpen = open.has(g.id)
             const sort: Sortable | undefined = manual && found.length > 1 ? { kind: 'groups', id: g.id, scope: '', siblings: found.map((x) => x.id) } : undefined
             return (
@@ -87,7 +87,7 @@ export function GroupsView() {
                   <Grip item={sort} label={`${g.name} 그룹`} />
                 </div>
                 {isOpen && linked.length > 0 && (
-                  <div className="previews" role="group" aria-label={`${g.name} 연관 토폴로지`}>
+                  <div className="previews" role="group" aria-label={`${g.name}에 속한 토폴로지`}>
                     {linked.map((t) => <TopologyPreview key={t.id} topology={t} onOpen={() => show(t.id)} />)}
                   </div>
                 )}
@@ -147,7 +147,7 @@ function GroupForm({ group, onClose }: { group?: HostGroup; onClose(): void }) {
   const remove = async (): Promise<void> => {
     if (!(await confirm(`"${group!.name}" 그룹을 삭제할까요?`, '호스트와 토폴로지 그림은 남고, 그룹 소속과 연관만 없어집니다.', '삭제'))) return
     if (!(await attempt(api.groupDelete(group!.id), '그룹을 삭제했습니다.'))) return
-    useApp.setState((s) => ({ topologies: s.topologies.map((t) => ({ ...t, groupIds: t.groupIds?.filter((id) => id !== group!.id) })) }))
+    useApp.setState((s) => ({ topologies: s.topologies.map((t) => (t.groupId === group!.id ? { ...t, groupId: undefined } : t)) }))
     await reloadHosts()
     onClose()
   }

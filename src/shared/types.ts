@@ -157,8 +157,8 @@ export interface TopoEdge {
 export interface Topology {
   id: string
   name: string
-  /** 이 그림과 연관된 호스트 그룹 */
-  groupIds?: string[]
+  /** 이 그림이 속한 호스트 그룹. 그림에는 다른 그룹의 호스트도 놓을 수 있다. */
+  groupId?: string
   nodes: TopoNode[]
   edges: TopoEdge[]
   updatedAt: number

@@ -1,6 +1,6 @@
 // 그룹/호스트/토폴로지 화면의 부가 기능을 실제 앱에서 확인한다.
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmdirSync } from 'node:fs'
 import { tmpdir, userInfo } from 'node:os'
 import { join } from 'node:path'
 import { _electron } from 'playwright-core'
@@ -131,7 +131,7 @@ try {
     assert.deepEqual(await area.locator('li .name').allInnerTexts(), ['live'])
     assert.equal(await row('Prod 운영').getByRole('listitem').count(), 3)
   })
-  await check('연관 토폴로지 수에 따라 버튼이 바뀐다', async () => {
+  await check('속한 토폴로지 수에 따라 버튼이 바뀐다', async () => {
     assert.equal(await button('토폴로지 만들기', row('개발')).count(), 1)
     assert.equal(await button('토폴로지 만들기', row('다중')).count(), 0)
     await button('다중 토폴로지로 이동').click()
@@ -141,12 +141,39 @@ try {
     await button('그림-t3', row('다중')).click()
     await page.getByRole('tab', { name: '그림-t3', selected: true }).waitFor()
   })
-  await check('토폴로지 탭에 연관 그룹의 색이 보인다', async () => {
-    const tab = page.getByRole('tab', { name: '그림-t2', exact: true })
-    const colors = await tab.locator('.swatch').evaluateAll((l) => l.map((e) => getComputedStyle(e).backgroundColor))
-    assert.equal(colors.length, 2)
-    assert.ok(colors.includes('rgb(255, 0, 170)'))
-    assert.match(await tab.getAttribute('title'), /Prod 운영, 다중/)
+  await check('편집 화면의 탭에는 같은 그룹의 토폴로지만 나온다', async () => {
+    const tabs = () => page.getByRole('tablist', { name: '토폴로지 목록' }).getByRole('tab').allTextContents()
+    assert.deepEqual(await tabs(), ['그림-t2', '그림-t3']) // 여러 그룹을 지정했던 그림-t2는 첫 그룹인 다중에만 남는다
+    assert.equal(await button('그룹 바꾸기').innerText(), '다중')
+    const groupOf = (id) => JSON.parse(readFileSync(join(data, 'daedalus.json'), 'utf8')).topologies.find((t) => t.id === id).groupId
+    assert.deepEqual(['t1', 't2', 't3'].map(groupOf), ['g1', 'g3', 'g3'])
+    // 그룹을 바꾸면 그 그룹의 탭으로 바뀐다
+    const move = async (label) => {
+      await button('그룹 바꾸기').click()
+      await page.getByRole('dialog').getByLabel('그룹').selectOption({ label })
+      await button('저장', page.getByRole('dialog')).click()
+      await page.getByRole('dialog').waitFor({ state: 'hidden' })
+    }
+    await page.getByRole('tab', { name: '그림-t2' }).click()
+    await move('Prod 운영')
+    assert.deepEqual(await tabs(), ['그림-t1', '그림-t2'])
+    await move('다중')
+    assert.deepEqual(await tabs(), ['그림-t2', '그림-t3'])
+    assert.equal(groupOf('t2'), 'g3')
+    // 창이 좁아도 탭이 옆으로 숨지 않고 줄을 바꾼다
+    const size = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getContentSize())
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(960, 600))
+    await page.waitForFunction(() => innerWidth <= 960)
+    const hidden = await page.evaluate(() => [...document.querySelectorAll('.topo-list, .topo-tabs')].filter((e) => e.scrollWidth > e.clientWidth + 1).length)
+    assert.equal(hidden, 0)
+    // 작업 중인 탭만 색이 채워져 있다
+    const fill = (l) => l.map((e) => getComputedStyle(e).backgroundColor)
+    const [on] = await page.locator('.topo-list [aria-selected=true]').evaluateAll(fill)
+    const rest = await page.locator('.topo-list [aria-selected=false], .topo-group').evaluateAll(fill)
+    assert.ok(on !== 'rgba(0, 0, 0, 0)' && rest.length === 2 && !rest.includes(on))
+    await shot('topology-groups')
+    await app.evaluate(({ BrowserWindow }, s) => BrowserWindow.getAllWindows()[0].setContentSize(...s), size)
+    await page.getByRole('tab', { name: '그림-t3' }).click()
   })
   await check('서버 도형을 추가하고 저장한다', async () => {
     await page.getByRole('complementary', { name: '추가할 항목' }).getByRole('button', { name: '서버', exact: true }).click()
@@ -155,6 +182,105 @@ try {
     const t3 = JSON.parse(readFileSync(join(data, 'daedalus.json'), 'utf8')).topologies.find((t) => t.id === 't3')
     assert.equal(t3.nodes[0].data.icon, 'server')
     await shot('topology')
+  })
+  await check('저장 상태를 보여주고, 실패하면 다시 저장할 때까지 남는다', async () => {
+    const state = page.getByRole('status', { name: '저장 상태' })
+    const shows = (text) => state.filter({ hasText: text }).waitFor()
+    const t3 = () => JSON.parse(readFileSync(join(data, 'daedalus.json'), 'utf8')).topologies.find((t) => t.id === 't3')
+    const add = () => page.getByRole('complementary', { name: '추가할 항목' }).getByRole('button', { name: '서버', exact: true }).click()
+    await shows(/저장됨 오[전후]/)
+    const before = t3().nodes.length
+    mkdirSync(join(data, 'daedalus.json.tmp')) // 임시 파일 자리를 막아 저장을 실패시킨다
+    try {
+      await add()
+      await shows('저장 안 됨')
+      assert.equal(t3().nodes.length, before)
+      await shot('save-failed')
+      await button('갤러리').click()
+      await page.locator('.gallery-card', { hasText: '저장 안 됨' }).getByRole('button', { name: '그림-t3 토폴로지 열기' }).click()
+      await shows('저장 안 됨')
+      await page.keyboard.press('ControlOrMeta+s')
+      await shows('저장 안 됨')
+    } finally { rmdirSync(join(data, 'daedalus.json.tmp')) }
+    await button('다시 저장').click()
+    await shows('저장됨')
+    assert.equal(t3().nodes.length, before + 1)
+    // ⌘S는 기다리지 않고 바로 저장한다
+    await add()
+    await page.keyboard.press('ControlOrMeta+s')
+    await shows('저장됨')
+    assert.equal(t3().nodes.length, before + 2)
+    // 고르기만 하면 저장할 것이 없다
+    const at = t3().updatedAt
+    await page.keyboard.press('ControlOrMeta+a')
+    await page.waitForTimeout(500)
+    assert.equal(t3().updatedAt, at)
+    await shows('저장됨')
+    // 다음 검사를 위해 추가한 도형을 지운다
+    await page.locator('.canvas .shape-node').nth(2).waitFor()
+    for (const left of [2, 1]) {
+      await page.locator('.react-flow__pane').click({ position: { x: 5, y: 300 } })
+      await page.locator('.canvas .shape-node').last().click({ force: true })
+      await page.keyboard.press('Backspace')
+      await page.waitForFunction((n) => document.querySelectorAll('.canvas .shape-node').length === n, left)
+    }
+    await page.waitForTimeout(500)
+    assert.equal(t3().nodes.length, before)
+  })
+  await check('토폴로지 메뉴에 들어가면 갤러리가 먼저 나온다', async () => {
+    await button('토폴로지').click()
+    const cards = page.locator('.gallery-card')
+    assert.equal(await cards.count(), 3)
+    assert.equal(await page.locator('.canvas').count(), 0)
+    await cards.locator('.react-flow__node').first().waitFor()
+    const working = page.getByRole('radio', { name: '최근 수정 2' }) // 도형을 더한 그림-t3과 그룹을 바꿨던 그림-t2. 열어 보기만 한 그림은 세지 않는다
+    await working.click()
+    assert.deepEqual(await cards.evaluateAll((l) => l.map((e) => e.getAttribute('aria-label'))), ['그림-t3', '그림-t2'])
+    await page.getByRole('radio', { name: '전체 3' }).click()
+    await page.getByLabel('토폴로지 찾기').fill('multi') // 그림에 있는 호스트
+    await page.waitForFunction(() => document.querySelectorAll('.gallery-card').length === 1)
+    await page.getByLabel('토폴로지 찾기').fill('')
+    await shot('gallery')
+    await button('그림-t1 토폴로지 열기').click()
+    await page.getByRole('tab', { name: '그림-t1', selected: true }).waitFor()
+    await button('갤러리').click()
+    await cards.nth(2).waitFor()
+    // 제목과 그룹을 정해야 편집 화면으로 넘어간다
+    await button('새 토폴로지').click()
+    const dialog = page.getByRole('dialog')
+    assert.equal(await button('만들기', dialog).isDisabled(), true)
+    await dialog.getByLabel('제목').fill('개발망')
+    await dialog.getByLabel('그룹').selectOption({ label: '개발' })
+    await shot('new-topology')
+    assert.equal(await page.locator('.canvas').count(), 0)
+    await button('만들기', dialog).click()
+    await page.getByRole('tab', { name: '개발망', selected: true }).waitFor()
+    assert.equal(await page.getByRole('tab').count(), 1)
+    const made = JSON.parse(readFileSync(join(data, 'daedalus.json'), 'utf8')).topologies.find((t) => t.name === '개발망')
+    assert.equal(made.groupId, 'g2')
+    await button('새 토폴로지').click() // 편집 화면에서는 보고 있던 그룹을 골라 둔다
+    assert.equal(await dialog.getByLabel('그룹').inputValue(), 'g2')
+    await button('취소', dialog).click()
+    await button('토폴로지 삭제').click()
+    await button('삭제', dialog).click()
+    await cards.nth(2).waitFor()
+    // 여러 그룹의 호스트로 만들어도 속할 그룹은 하나만 고른다
+    await button('그룹으로 만들기').click()
+    await dialog.getByRole('checkbox', { name: /^개발/ }).check()
+    assert.equal(await dialog.getByLabel('속할 그룹').count(), 0)
+    await dialog.getByRole('checkbox', { name: /^다중/ }).check()
+    await dialog.getByLabel('속할 그룹').selectOption({ label: '다중' })
+    await dialog.getByLabel('토폴로지 이름').fill('합친 그림')
+    await shot('owner')
+    await button('만들기', dialog).click()
+    await page.getByRole('tab', { name: '합친 그림', selected: true }).waitFor()
+    await page.getByRole('status', { name: '저장 상태' }).filter({ hasText: '저장됨' }).waitFor()
+    const both = JSON.parse(readFileSync(join(data, 'daedalus.json'), 'utf8')).topologies.find((t) => t.name === '합친 그림')
+    assert.equal(both.groupId, 'g3')
+    assert.deepEqual(both.nodes.filter((n) => n.type === 'host').map((n) => n.data.hostId).sort(), ['dev', 'multi'])
+    await button('토폴로지 삭제').click()
+    await button('삭제', dialog).click()
+    await cards.nth(2).waitFor()
   })
   await check('점프 호스트에 접속하면 그 뒤의 호스트도 확인된다', async () => {
     await button('호스트').click()
@@ -211,6 +337,7 @@ try {
     }
     // 가장 큰 화면에서도 도구, 알림, 선택한 탭, 속성 패널이 화면 안에 있다
     await button('토폴로지').click()
+    await button('그림-t3 토폴로지 열기').click()
     await page.locator('.canvas .shape-node').click()
     await page.waitForTimeout(300)
     const inside = await page.evaluate(() => ['.canvas-tools', '.canvas-notice', '[role=tab][aria-selected=true]', '.inspector'].map((s) => {
